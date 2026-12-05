@@ -6,10 +6,9 @@
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
   const SECTION_LABEL = {
     structure: 'Structure', reading: 'Reading', listening: 'Listening',
-    vocab: 'Kosakata', writing: 'Writing', review: 'Ulang Kesalahan'
+    vocab: 'Kosakata', writing: 'Writing', review: 'Ulang Kesalahan', full: 'Tes Lengkap'
   };
-  // Rentang skor bagian TOEFL ITP (untuk estimasi kasar)
-  const ITP_RANGE = { listening: [31, 68], structure: [31, 68], reading: [31, 67] };
+  const FT_ORDER = ['listening', 'structure', 'reading']; // urutan section di TOEFL ITP
   const SIM_PASSAGES = 5; // jumlah passage per simulasi Reading (ITP asli: 5)
 
   /* ───────── Utilities ───────── */
@@ -25,7 +24,32 @@
   const fmtDate = (ts) => new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const pct = (c, t) => (t ? Math.round((c / t) * 100) : 0);
   const wordCount = (t) => (t.trim().match(/\S+/g) || []).length;
-  const itpEstimate = (section, p) => { const r = ITP_RANGE[section]; return r ? Math.round(r[0] + (p / 100) * (r[1] - r[0])) : null; };
+
+  /* ───────── Estimasi skor ITP ─────────
+     Raw score dikonversi lewat tabel yang meniru pola tabel konversi latihan ITP yang umum dipakai
+     (kurvanya tidak linear: naik cepat di tengah, melandai di ujung). BUKAN tabel resmi ETS.
+     Indeks = jumlah benar pada skala ujian asli (Listening 0–50, Structure 0–40, Reading 0–50). */
+  const CONV = {
+    listening: { max: 50, table: [24, 25, 26, 27, 28, 29, 30, 31, 32, 32, 33, 35, 37, 38, 39, 41, 41, 42, 43, 44, 45, 45, 46, 47, 47, 48, 48, 49, 49, 50, 51, 51, 52, 52, 53, 54, 54, 55, 56, 57, 57, 58, 59, 60, 61, 62, 63, 65, 66, 67, 68] },
+    structure: { max: 40, table: [20, 20, 21, 22, 23, 25, 26, 27, 29, 31, 33, 35, 36, 37, 38, 40, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 60, 61, 63, 65, 67, 68] },
+    reading: { max: 50, table: [21, 22, 23, 23, 24, 25, 26, 27, 28, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 43, 44, 45, 46, 46, 47, 48, 48, 49, 50, 51, 52, 52, 53, 54, 54, 55, 56, 57, 58, 59, 60, 61, 63, 65, 66, 67] }
+  };
+  // Skor bagian ITP Level 1 minimal 31 (total minimal 310)
+  const scaledFromP = (section, p) => { const c = CONV[section]; return Math.max(31, c.table[Math.round(Math.min(1, Math.max(0, p)) * c.max)]); };
+  // Hasil: { score, lo, hi }. Rentang = ±1 standard error dari proporsi benar; makin sedikit soal, makin lebar.
+  function estimate(section, correct, total) {
+    if (!CONV[section] || !total) return null;
+    const p = correct / total;
+    const se = Math.sqrt(Math.max(p * (1 - p), 0.04) / total);
+    return { score: scaledFromP(section, p), lo: scaledFromP(section, p - se), hi: scaledFromP(section, p + se) };
+  }
+  const totalEstimate = (parts) => {
+    const sum = (k) => Math.round(((parts.listening[k] + parts.structure[k] + parts.reading[k]) * 10) / 3);
+    return { score: sum('score'), lo: sum('lo'), hi: sum('hi') };
+  };
+  // Batas skor total ITP Level 1 untuk level CEFR (ETS)
+  const cefr = (t) => (t >= 627 ? 'C1' : t >= 543 ? 'B2' : t >= 460 ? 'B1' : t >= 337 ? 'A2' : 'di bawah A2');
+  const fmtEst = (e) => (e.lo === e.hi ? `${e.score}` : `${e.score} <span class="muted small">(${e.lo}–${e.hi})</span>`);
 
   /* ───────── Question pool ───────── */
   const POOL = {};
@@ -175,7 +199,38 @@
     S.correct = S.items.reduce((n, q, i) => n + (S.answers[i] === q.answer ? 1 : 0), 0);
     if (S.mode === 'sim') S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
     addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: S.items.length, secs: Math.round((S.end - S.start) / 1000), date: S.end });
+    if (S.fullTest && FT) {
+      FT.sessions[S.section] = S;
+      FT.stage++;
+      if (FT.stage >= FT_ORDER.length) saveFullTest();
+      return go('#/fulltest');
+    }
     go('#/result');
+  }
+
+  /* ───────── Tes simulasi lengkap: Listening → Structure → Reading ───────── */
+  let FT = null; // { stage, sessions: {section: S}, start, result }
+  function startFullTestSection() {
+    const sec = FT_ORDER[FT.stage];
+    const cfg = buildSim(sec);
+    startSession({ ...cfg, fullTest: true, back: '#/fulltest', title: `Tes Lengkap · Section ${FT.stage + 1}: ${SECTION_LABEL[sec]}` });
+  }
+  function fullTestParts() {
+    const parts = {};
+    FT_ORDER.forEach((s) => { const x = FT.sessions[s]; parts[s] = { correct: x.correct, total: x.items.length, ...estimate(s, x.correct, x.items.length) }; });
+    return parts;
+  }
+  function saveFullTest() {
+    const parts = fullTestParts();
+    const tot = totalEstimate(parts);
+    const correct = FT_ORDER.reduce((n, s) => n + parts[s].correct, 0);
+    const total = FT_ORDER.reduce((n, s) => n + parts[s].total, 0);
+    FT.result = { parts, ...tot, correct, total, secs: Math.round((Date.now() - FT.start) / 1000) };
+    addHistory({
+      section: 'full', mode: 'sim', title: 'Tes simulasi lengkap', correct, total, date: Date.now(), secs: FT.result.secs,
+      score: tot.score, lo: tot.lo, hi: tot.hi,
+      parts: Object.fromEntries(FT_ORDER.map((s) => [s, { score: parts[s].score, lo: parts[s].lo, hi: parts[s].hi, correct: parts[s].correct, total: parts[s].total }]))
+    });
   }
 
   /* ───────── Listening exam flow (gaya ITP) ─────────
@@ -221,7 +276,7 @@
   const examCanAnswer = () => !S.exam || !TTS.supported || ['question', 'answer'].includes(S.phase[S.idx]);
 
   /* ───────── Router ───────── */
-  const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult };
+  const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult, fulltest: viewFullTest };
   const currentRoute = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || '');
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 
@@ -234,7 +289,8 @@
     const out = view();
     if (out == null) return; // view melakukan redirect
     app.innerHTML = out.html;
-    document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === r || (r === 'quiz' || r === 'result' ? a.dataset.route === (S && S.section) : false)));
+    const inSession = r === 'quiz' || r === 'result';
+    document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === r || (inSession && S ? a.dataset.route === (S.fullTest ? 'fulltest' : S.section) : false)));
     const newCtx = document.querySelector('.ctx');
     if (keepScroll && newCtx && newCtx.dataset.key === ctxKey) newCtx.scrollTop = ctxScroll;
     out.after && out.after();
@@ -243,6 +299,9 @@
   window.addEventListener('hashchange', () => {
     const r = currentRoute();
     if (r !== 'quiz' && S && !S.done) { stopTimers(); S = null; }
+    // Hasil tes lengkap yang sudah selesai dilepas saat pindah ke halaman lain (tersimpan di riwayat)
+    if (FT && FT.result && !['fulltest', 'result'].includes(r)) FT = null;
+    if (FT) FT.confirmQuit = false;
     if (r !== 'quiz') TTS.stop();
     if (r !== 'writing') pauseWriteTimer();
     render();
@@ -251,7 +310,7 @@
 
   /* ───────── Views: Home ───────── */
   function viewHome() {
-    const h = store.get('history', []).filter((e) => e.section !== 'writing');
+    const h = store.get('history', []).filter((e) => e.section !== 'writing' && e.section !== 'full');
     const recent = h.slice(-10);
     const avg = recent.length ? Math.round(recent.reduce((s, e) => s + pct(e.correct, e.total), 0) / recent.length) : null;
     const known = knownWords().size;
@@ -276,6 +335,7 @@
           <p class="lead">Kerjakan soal Structure, Reading, dan Listening dengan pembahasan berbahasa Indonesia, hafalkan kosakata akademik, dan latih Writing dengan timer. Semua progres tersimpan di browser kamu.</p>
           <div class="row">
             <a class="btn" href="#/structure">Mulai latihan</a>
+            <a class="btn ghost" href="#/fulltest">Tes simulasi lengkap</a>
             ${m ? `<button class="btn soft" data-act="review-mistakes">Ulang ${m} soal yang salah</button>` : ''}
           </div>
         </div>
@@ -587,7 +647,7 @@
         <div class="quiz-meta">
           ${S.limit ? `<span class="timer" id="timer">⏱ ${fmtTime(timeLeft())}</span>` : ''}
           <span class="pill">Soal ${i + 1}/${n}</span>
-          <button class="btn ghost sm" data-act="exit">${S.confirmExit ? 'Yakin keluar? Klik lagi' : 'Keluar'}</button>
+          <button class="btn ghost sm" data-act="exit">${S.confirmExit ? (S.fullTest ? 'Batalkan tes lengkap? Klik lagi' : 'Yakin keluar? Klik lagi') : 'Keluar'}</button>
         </div>
       </div>
       <div class="progress"><span style="width:${((exam ? i : sim ? answeredCount : i + (revealed ? 1 : 0)) / n) * 100}%"></span></div>
@@ -645,7 +705,7 @@
     if (!S || !S.done) { go('#/'); return null; }
     const n = S.items.length, c = S.correct, p = pct(c, n);
     const secs = Math.round((S.end - S.start) / 1000);
-    const est = itpEstimate(S.section, p);
+    const est = estimate(S.section, c, n);
     const msg = p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
     const onlyWrong = !!S.onlyWrong;
     // Transkrip Part B/C ditampilkan di atas; Part A langsung di tiap soal
@@ -676,7 +736,7 @@
             <p>${msg}${S.timeUp ? ' <b>(Waktu habis)</b>' : ''}</p>
             <div class="row">
               <span class="pill">⏱ ${fmtTime(secs)}</span>
-              ${est ? `<span class="pill accent" title="Perkiraan kasar berdasarkan persentase, bukan konversi resmi">Estimasi skor bagian ITP: ${est}</span>` : ''}
+              ${est ? `<span class="pill accent" title="Tabel konversi gaya ITP (bukan tabel resmi ETS). Rentang melebar bila soalnya sedikit.">Estimasi skor bagian ITP: ${est.score} (${est.lo}–${est.hi})</span>` : ''}
             </div>
           </div>
         </div>
@@ -835,7 +895,8 @@
   /* ───────── View: Progress ───────── */
   function viewProgress() {
     const all = store.get('history', []);
-    const h = all.filter((e) => e.section !== 'writing');
+    const h = all.filter((e) => e.section !== 'writing' && e.section !== 'full'); // tes lengkap sudah tercatat per section
+    const fulls = all.filter((e) => e.section === 'full');
     const secs = ['listening', 'structure', 'reading', 'vocab'];
     const rows = secs.map((s) => {
       const e = h.filter((x) => x.section === s);
@@ -844,12 +905,21 @@
       const last = ps[ps.length - 1];
       return `<tr><td>${SECTION_LABEL[s]}</td><td>${e.length}</td><td>${Math.round(ps.reduce((a, b) => a + b, 0) / ps.length)}%</td><td>${Math.max(...ps)}%</td><td>${last}%</td></tr>`;
     }).join('');
-    // Estimasi skor total ITP dari sesi terbaru tiap bagian
-    const latest = {};
-    h.forEach((e) => { if (ITP_RANGE[e.section]) latest[e.section] = e; });
-    const have = Object.keys(ITP_RANGE).filter((s) => latest[s]);
-    const parts = have.map((s) => [s, itpEstimate(s, pct(latest[s].correct, latest[s].total))]);
-    const total = have.length === 3 ? Math.round(parts.reduce((a, [, v]) => a + v, 0) * 10 / 3) : null;
+    // Estimasi skor: utamakan tes lengkap terakhir; jika belum ada, gabungkan sesi terakhir tiap section
+    // (simulasi diutamakan karena soalnya lebih banyak dan berwaktu)
+    const lastFull = fulls[fulls.length - 1];
+    let est = null;
+    if (lastFull) {
+      est = { from: `tes lengkap ${fmtDate(lastFull.date)}`, total: { score: lastFull.score, lo: lastFull.lo, hi: lastFull.hi }, parts: lastFull.parts };
+    } else {
+      const parts = {};
+      FT_ORDER.forEach((s) => {
+        const e = h.filter((x) => x.section === s);
+        const pick = [...e].reverse().find((x) => x.mode === 'sim') || e[e.length - 1];
+        if (pick) parts[s] = estimate(s, pick.correct, pick.total);
+      });
+      est = { from: 'sesi terakhir tiap section', parts, total: Object.keys(parts).length === 3 ? totalEstimate(parts) : null };
+    }
     const last12 = h.slice(-12);
     const writings = all.filter((e) => e.section === 'writing');
 
@@ -865,9 +935,11 @@
       <div class="grid cols-2" style="margin-bottom:16px">
         <div class="card">
           <h3>Estimasi skor TOEFL ITP</h3>
-          ${total ? `<div class="stat"><span class="num">${total}</span><span class="lbl">dari 310–677</span></div>` : `<p class="muted">Selesaikan minimal satu sesi Listening, Structure, dan Reading untuk melihat estimasi total.</p>`}
-          <div class="row" style="margin-top:10px">${parts.map(([s, v]) => `<span class="pill accent">${SECTION_LABEL[s]}: ${v}</span>`).join('')}</div>
-          <p class="muted small" style="margin:12px 0 0">Perkiraan kasar dari persentase benar di sesi terakhir tiap bagian. Bank soal di sini jauh lebih kecil dari ujian asli, jadi pakai ini sebagai gambaran tren, bukan prediksi pasti.</p>
+          ${est.total ? `<div class="stat"><span class="num">${est.total.score}</span><span class="lbl">rentang ${est.total.lo}–${est.total.hi} · CEFR ±${cefr(est.total.score)} · dari ${est.from}</span></div>`
+            : `<p class="muted">Kerjakan <a href="#/fulltest">tes simulasi lengkap</a>, atau minimal satu sesi Listening, Structure, dan Reading, untuk melihat estimasi total.</p>`}
+          <div class="row" style="margin-top:10px">${FT_ORDER.filter((s) => est.parts[s]).map((s) => `<span class="pill accent">${SECTION_LABEL[s]}: ${est.parts[s].score} (${est.parts[s].lo}–${est.parts[s].hi})</span>`).join('')}</div>
+          <p class="muted small" style="margin:12px 0 0">Persentase benar diubah ke skala ujian asli lalu dikonversi dengan tabel bergaya ITP (bukan tabel resmi ETS). Rentang menunjukkan ketidakpastian karena soal di sini lebih sedikit dari ujian asli.</p>
+          ${fulls.length > 1 ? `<p class="small" style="margin:8px 0 0">Tren tes lengkap: ${fulls.slice(-5).map((e) => `<b>${e.score}</b>`).join(' → ')}</p>` : ''}
         </div>
         <div class="card">
           <h3>12 sesi terakhir</h3>
@@ -884,7 +956,7 @@
         ${all.length ? `<div class="table-wrap"><table class="table"><tr><th>Waktu</th><th>Bagian</th><th>Sesi</th><th>Mode</th><th>Hasil</th></tr>
           ${all.slice(-25).reverse().map((e) => `<tr><td>${fmtDate(e.date)}</td><td>${SECTION_LABEL[e.section] || e.section}</td><td>${esc(e.title)}</td>
             <td>${e.section === 'writing' ? '–' : e.mode === 'sim' ? 'Simulasi' : 'Latihan'}</td>
-            <td>${e.section === 'writing' ? `${e.words} kata` : `${e.correct}/${e.total} (${pct(e.correct, e.total)}%)`}</td></tr>`).join('')}
+            <td>${e.section === 'writing' ? `${e.words} kata` : e.section === 'full' ? `<b>${e.score}</b> (${e.correct}/${e.total})` : `${e.correct}/${e.total} (${pct(e.correct, e.total)}%)`}</td></tr>`).join('')}
         </table></div>` : '<p class="empty">Belum ada riwayat. Yuk mulai latihan pertama!</p>'}
       </div>
       <div class="row">
@@ -895,35 +967,129 @@
   }
   let resetConfirm = false;
 
+  /* ───────── View: Tes simulasi lengkap ───────── */
+  function viewFullTest() {
+    const plan = simListeningPlan();
+    const nRead = Math.round(D.reading.reduce((n, p) => n + p.questions.length, 0) * Math.min(SIM_PASSAGES, D.reading.length) / D.reading.length);
+    const info = {
+      listening: { n: `±${plan.total} soal`, t: '±15 menit (mengikuti audio)', d: 'Part A, B, C. Audio otomatis sekali, pertanyaan dibacakan narator.' },
+      structure: { n: '25 soal', t: `±${Math.round((25 * 37.5) / 60)} menit`, d: 'Sentence completion + error identification, berwaktu.' },
+      reading: { n: `±${nRead} soal`, t: `±${Math.round(nRead * 66 / 60)} menit`, d: `${SIM_PASSAGES} passage acak, berwaktu.` }
+    };
+    const pastFull = store.get('history', []).filter((e) => e.section === 'full');
+
+    // 1) Belum mulai: halaman pembuka
+    if (!FT) {
+      return { html: `
+        <div class="page-head"><div class="eyebrow">Simulasi</div><h1>Tes Simulasi Lengkap</h1>
+          <p>Tiga section berurutan seperti TOEFL ITP, lalu satu skor total dengan rentang perkiraan dan level CEFR. Siapkan headphone dan waktu sekitar <b>1 jam</b> tanpa gangguan.</p></div>
+        <div class="grid cols-3" style="margin-bottom:18px">
+          ${FT_ORDER.map((s, k) => `<div class="card option-card"><div class="eyebrow">Section ${k + 1}</div><h3 style="margin:0">${SECTION_LABEL[s]}</h3>
+            <p>${info[s].d}</p><div class="row"><span class="pill">${info[s].n}</span><span class="pill">⏱ ${info[s].t}</span></div></div>`).join('')}
+        </div>
+        <div class="row" style="margin-bottom:24px">
+          <button class="btn" data-act="start-full" ${TTS.supported ? '' : 'disabled'}>Mulai tes lengkap</button>
+          ${TTS.supported ? '' : '<span class="warn-text">Browser ini tidak mendukung text-to-speech, jadi Section Listening tidak bisa dijalankan.</span>'}
+        </div>
+        ${pastFull.length ? `<div class="card"><h3>Riwayat tes lengkap</h3><div class="table-wrap"><table class="table">
+          <tr><th>Waktu</th><th>Total</th><th>Listening</th><th>Structure</th><th>Reading</th><th>CEFR</th></tr>
+          ${pastFull.slice(-10).reverse().map((e) => `<tr><td>${fmtDate(e.date)}</td><td><b>${e.score}</b> <span class="muted small">(${e.lo}–${e.hi})</span></td>
+            ${FT_ORDER.map((s) => `<td>${e.parts[s].score}</td>`).join('')}<td>${cefr(e.score)}</td></tr>`).join('')}
+        </table></div></div>` : ''}` };
+    }
+
+    // 2) Di antara section
+    if (FT.stage < FT_ORDER.length) {
+      const next = FT_ORDER[FT.stage];
+      return { html: `
+        <div class="page-head"><div class="eyebrow">Tes Simulasi Lengkap</div><h1>${FT.stage === 0 ? 'Siap?' : `Section ${FT.stage} selesai`}</h1></div>
+        <div class="grid cols-3" style="margin-bottom:18px">
+          ${FT_ORDER.map((s, k) => {
+            const done = FT.sessions[s];
+            return `<div class="card option-card" style="${k === FT.stage ? 'border-color:var(--accent)' : ''}">
+              <div class="row"><div class="eyebrow">Section ${k + 1}</div><span class="spacer"></span>${done ? '<span class="pill ok">✓ selesai</span>' : k === FT.stage ? '<span class="pill accent">berikutnya</span>' : ''}</div>
+              <h3 style="margin:0">${SECTION_LABEL[s]}</h3>
+              <p>${done ? `${done.correct}/${done.items.length} benar` : info[s].d}</p>
+              <div class="row"><span class="pill">${info[s].n}</span><span class="pill">⏱ ${info[s].t}</span></div></div>`;
+          }).join('')}
+        </div>
+        <div class="callout" style="margin-bottom:18px">${next === 'listening'
+          ? 'Section Listening berjalan otomatis: audio diputar sekali, pertanyaan dibacakan narator, dan ada jeda 12 detik untuk menjawab. Pakai headphone dan cek volume.'
+          : `Section ${SECTION_LABEL[next]} memakai timer; jawaban otomatis dikumpulkan saat waktu habis. Kamu bisa berpindah-pindah soal di dalam section ini.`}
+          Skor baru dihitung setelah ketiga section selesai.</div>
+        <div class="row"><button class="btn" data-act="ft-next">Mulai Section ${FT.stage + 1}: ${SECTION_LABEL[next]}</button>
+          <button class="btn ghost" data-act="ft-quit">${FT.confirmQuit ? 'Yakin berhenti? Klik lagi' : 'Berhenti'}</button></div>` };
+    }
+
+    // 3) Selesai: hasil akhir
+    const R = FT.result;
+    const ringP = Math.round(((R.score - 310) / (677 - 310)) * 100);
+    return { html: `
+      <div class="card" style="margin-bottom:18px">
+        <div class="result-head">
+          <div class="score-ring" style="--p:${ringP}"><div><div><b>${R.score}</b><span class="muted small">dari 677</span></div></div></div>
+          <div style="flex:1;min-width:260px">
+            <div class="eyebrow">Hasil tes simulasi lengkap</div>
+            <h2>Perkiraan skor TOEFL ITP: ${R.score}</h2>
+            <p>Rentang perkiraan <b>${R.lo}–${R.hi}</b> · level CEFR sekitar <b>${cefr(R.score)}</b></p>
+            <div class="row"><span class="pill">${R.correct}/${R.total} benar (${pct(R.correct, R.total)}%)</span><span class="pill">⏱ ${fmtTime(R.secs)}</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="grid cols-3" style="margin-bottom:18px">
+        ${FT_ORDER.map((s, k) => { const p = R.parts[s]; return `<div class="card option-card">
+          <div class="eyebrow">Section ${k + 1}</div><h3 style="margin:0">${SECTION_LABEL[s]}</h3>
+          <div class="stat"><span class="num">${p.score}</span><span class="lbl">rentang ${p.lo}–${p.hi} · ${p.correct}/${p.total} benar</span></div>
+          <div><button class="btn ghost sm" data-act="ft-review:${s}">Lihat pembahasan</button></div></div>`; }).join('')}
+      </div>
+      <div class="card" style="margin-bottom:18px">
+        <h3>Cara membaca skor ini</h3>
+        <ul class="tips">
+          <li>Skor dihitung dengan mengubah persentase benar ke skala ujian asli, lalu memakai tabel konversi yang kurvanya meniru tabel latihan ITP. Ini <b>bukan</b> tabel resmi ETS.</li>
+          <li><b>Rentang</b> muncul karena tes ini lebih pendek dari ujian asli (${R.total} vs 140 soal). Makin banyak tes yang kamu kerjakan, makin bisa dipercaya trennya.</li>
+          <li>Batas CEFR untuk ITP: A2 ≥ 337, B1 ≥ 460, B2 ≥ 543, C1 ≥ 627.</li>
+        </ul>
+      </div>
+      <div class="row"><button class="btn" data-act="start-full">Tes lagi</button><a class="btn ghost" href="#/progress">Lihat progres</a><a class="btn ghost" href="#/">Beranda</a></div>` };
+  }
+
   /* ───────── Session starters ───────── */
+  const qsOf = (list) => list.flatMap((a) => a.questions.map((q) => POOL[q.id]));
+  // Susunan soal simulasi per section (dipakai simulasi tunggal dan tes lengkap)
+  function buildSim(section) {
+    if (section === 'structure') {
+      // ITP: 40 soal / 25 menit → 37,5 detik per soal
+      const items = shuffle([...D.structure, ...D.written].map((q) => POOL[q.id])).slice(0, 25);
+      return { section, mode: 'sim', title: 'Simulasi Structure', items, secPerQ: 37.5 };
+    }
+    if (section === 'reading') {
+      // ITP: 5 passage, 50 soal / 55 menit → 66 detik per soal. Urutan passage mengikuti bank soal.
+      const ps = shuffle(D.reading).slice(0, SIM_PASSAGES).sort((a, b) => D.reading.indexOf(a) - D.reading.indexOf(b));
+      return { section, mode: 'sim', title: 'Simulasi Reading', items: qsOf(ps), secPerQ: 66 };
+    }
+    // Listening: Part A → Part B → Part C, masing-masing dipilih acak
+    const plan = simListeningPlan();
+    const items = [
+      ...shuffle(D.listeningA || []).slice(0, plan.a).map((a) => POOL[a.id]),
+      ...qsOf(shuffle(audiosOfPart('B')).slice(0, plan.b)),
+      ...qsOf(shuffle(audiosOfPart('C')).slice(0, plan.c))
+    ];
+    return { section: 'listening', mode: 'sim', title: 'Simulasi Listening (gaya ITP)', items };
+  }
+
   function startStructure(type, mode) {
-    let items;
-    if (type === 'completion') items = D.structure.map((q) => POOL[q.id]);
-    else if (type === 'error') items = D.written.map((q) => POOL[q.id]);
-    else items = [...D.structure, ...D.written].map((q) => POOL[q.id]);
-    items = shuffle(items);
-    if (mode === 'sim') items = items.slice(0, 25);
-    const title = mode === 'sim' ? 'Simulasi Structure' : { completion: 'Sentence Completion', error: 'Error Identification', mixed: 'Latihan campuran' }[type];
-    startSession({ section: 'structure', mode, title, items, secPerQ: 37.5 });
+    if (mode === 'sim') return startSession(buildSim('structure'));
+    const pool = type === 'completion' ? D.structure : type === 'error' ? D.written : [...D.structure, ...D.written];
+    const title = { completion: 'Sentence Completion', error: 'Error Identification', mixed: 'Latihan campuran' }[type];
+    startSession({ section: 'structure', mode, title, items: shuffle(pool.map((q) => POOL[q.id])) });
   }
   function startReading(pid, mode) {
-    // Simulasi: 5 passage acak (seperti ITP), urutan tetap sesuai bank soal
-    const ps = pid ? [findPassage(pid)] : shuffle(D.reading).slice(0, SIM_PASSAGES).sort((a, b) => D.reading.indexOf(a) - D.reading.indexOf(b));
-    const items = ps.flatMap((p) => p.questions.map((q) => POOL[q.id]));
-    startSession({ section: 'reading', mode, title: pid ? ps[0].title : 'Simulasi Reading', items, secPerQ: 66 });
+    if (mode === 'sim') return startSession(buildSim('reading'));
+    const p = findPassage(pid);
+    startSession({ section: 'reading', mode, title: p.title, items: qsOf([p]) });
   }
   function startListening(aid, mode) {
-    const qsOf = (list) => list.flatMap((a) => a.questions.map((q) => POOL[q.id]));
-    if (mode === 'sim') {
-      // Urutan seperti ITP: Part A → Part B → Part C, masing-masing dipilih acak
-      const plan = simListeningPlan();
-      const items = [
-        ...shuffle(D.listeningA || []).slice(0, plan.a).map((a) => POOL[a.id]),
-        ...qsOf(shuffle(audiosOfPart('B')).slice(0, plan.b)),
-        ...qsOf(shuffle(audiosOfPart('C')).slice(0, plan.c))
-      ];
-      return startSession({ section: 'listening', mode, title: 'Simulasi Listening (gaya ITP)', items });
-    }
+    if (mode === 'sim') return startSession(buildSim('listening'));
     if (aid === 'A') {
       const items = shuffle(D.listeningA || []).slice(0, 10).map((a) => POOL[a.id]);
       return startSession({ section: 'listening', mode, title: 'Part A: Short Dialogues', items });
@@ -954,6 +1120,15 @@
       case 'sim-listening': return startListening(null, 'sim');
       case 'review-mistakes': return startReview();
 
+      case 'start-full': FT = { stage: 0, sessions: {}, start: Date.now() }; return go('#/fulltest');
+      case 'ft-next': if (FT && FT.stage < FT_ORDER.length) startFullTestSection(); return;
+      case 'ft-quit': {
+        if (!FT) return;
+        if (!FT.confirmQuit) { FT.confirmQuit = true; return render(); }
+        FT = null; return render();
+      }
+      case 'ft-review': if (FT && FT.sessions[arg]) { S = FT.sessions[arg]; S.onlyWrong = false; go('#/result'); } return;
+
       case 'choose': return S && choose(+arg);
       case 'next': return S && move(1);
       case 'prev': return S && move(-1);
@@ -967,8 +1142,11 @@
       }
       case 'exit': {
         if (!S) return;
-        if (!S.confirmExit && S.answers.some((a) => a !== null)) { S.confirmExit = true; return render(true); }
-        const back = S.back; stopTimers(); S = null; return go(back);
+        // Di tes lengkap selalu minta konfirmasi, karena keluar membatalkan seluruh tes
+        if (!S.confirmExit && (S.fullTest || S.answers.some((a) => a !== null))) { S.confirmExit = true; return render(true); }
+        const back = S.back; const wasFull = S.fullTest; stopTimers(); S = null;
+        if (wasFull) FT = null;
+        return go(back);
       }
       case 'play': {
         if (!S) return;
@@ -978,7 +1156,12 @@
         TTS.play(arg, findAudio(arg).script, store.get('rate', 0.95), updatePlayer);
         return;
       }
-      case 'retry': { const cfg = S.cfg; return cfg.section === 'vocab' ? vocabQuiz(/belum/.test(cfg.title)) : startSession(cfg); }
+      case 'retry': {
+        const cfg = { ...S.cfg };
+        if (cfg.section === 'vocab') return vocabQuiz(/belum/.test(cfg.title));
+        if (cfg.fullTest) return startSession(buildSim(cfg.section)); // dari tes lengkap: ulangi section itu saja, soal baru
+        return startSession(cfg);
+      }
 
       case 'vtab': V.tab = arg; return render();
       case 'flip': V.flipped = !V.flipped; return render();

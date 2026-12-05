@@ -10,7 +10,9 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 - **Writing**: prompt Academic Discussion dan esai, timer, penghitung kata, draf tersimpan otomatis, checklist.
 - **Mode Latihan** (pembahasan langsung) dan **Mode Simulasi** (berwaktu, nilai di akhir).
 - **Bank kesalahan**: soal yang salah bisa diulang.
-- **Progres**: riwayat, streak harian, estimasi kasar skor ITP. Semua tersimpan di `localStorage`.
+- **Tes simulasi lengkap**: Listening → Structure → Reading berurutan, lalu satu skor total ITP lengkap dengan rentang perkiraan dan level CEFR.
+- **Estimasi skor**: tabel konversi raw score bergaya ITP (bukan tabel resmi ETS) plus rentang ketidakpastian.
+- **Progres**: riwayat, streak harian, dan tren skor tes lengkap. Semua tersimpan di `localStorage`.
 - Mode gelap, responsif, pintasan keyboard (`A`–`D`, `Enter`).
 
 ## Menjalankan
