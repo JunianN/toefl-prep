@@ -5,7 +5,7 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 ## Fitur
 - **Structure & Written Expression**: sentence completion dan error identification gaya TOEFL ITP.
 - **Reading**: passage akademik; paragraf yang dirujuk soal disorot otomatis.
-- **Listening**: percakapan dan kuliah dibacakan lewat text-to-speech browser (dua suara, kecepatan bisa diatur).
+- **Listening** format ITP: Part A (dialog pendek dan idiom), Part B (percakapan), Part C (kuliah), dibacakan lewat text-to-speech browser. Simulasinya meniru ujian asli: audio otomatis sekali, pertanyaan dibacakan narator, jeda 12 detik, tanpa kembali.
 - **Kosakata**: flashcard 40 kata akademik, kuis sinonim, penanda "sudah hafal".
 - **Writing**: prompt Academic Discussion dan esai, timer, penghitung kata, draf tersimpan otomatis, checklist.
 - **Mode Latihan** (pembahasan langsung) dan **Mode Simulasi** (berwaktu, nilai di akhir).

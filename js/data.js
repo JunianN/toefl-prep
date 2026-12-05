@@ -431,7 +431,133 @@ window.TOEFL_DATA = {
     }
   ],
 
-  /* ───────────── LISTENING ─────────────
+  /* ───────────── LISTENING PART A: Short Dialogues ─────────────
+     Gaya TOEFL ITP Part A: dua kalimat, lalu narator membacakan pertanyaan.
+     Banyak menguji idiom dan makna tersirat. */
+  listeningA: [
+    { id: "a1", script: [
+        { s: "M", t: "I can't believe how long this line is. We've been waiting for almost an hour." },
+        { s: "W", t: "Tell me about it. I should have bought the tickets online." }],
+      q: "What does the woman mean?",
+      options: ["She agrees that the wait has been long", "She wants the man to tell her a story", "She already bought the tickets online", "She does not mind waiting"], answer: 0,
+      explain: "Idiom 'Tell me about it' = 'iya, betul banget' (menyatakan setuju), bukan meminta diceritakan." },
+    { id: "a2", script: [
+        { s: "W", t: "Are you going to the basketball game tonight?" },
+        { s: "M", t: "I wish I could, but I have a paper due tomorrow morning." }],
+      q: "What does the man mean?",
+      options: ["He has to work on an assignment", "He will go to the game", "He has already finished his paper", "He does not like basketball"], answer: 0,
+      explain: "'I wish I could, but ...' = ingin tapi tidak bisa. Alasannya: ada paper yang harus dikumpulkan besok." },
+    { id: "a3", script: [
+        { s: "M", t: "Professor Kim's exam was a piece of cake." },
+        { s: "W", t: "Really? I thought it was the hardest test I've ever taken." }],
+      q: "What does the woman mean?",
+      options: ["She found the exam very difficult", "She agrees that the exam was easy", "She did not take the exam", "She would like something to eat"], answer: 0,
+      explain: "'A piece of cake' = sangat mudah. Wanita tidak setuju: baginya itu ujian tersulit. Pengecoh 'something to eat' memancing makna harfiah 'cake'." },
+    { id: "a4", script: [
+        { s: "W", t: "Could you give me a hand with these boxes?" },
+        { s: "M", t: "Sure, as soon as I finish this phone call." }],
+      q: "What will the man probably do?",
+      options: ["Help the woman after his phone call", "Call someone to move the boxes", "Ask the woman to wait until tomorrow", "Give the woman some boxes"], answer: 0,
+      explain: "'Give me a hand' = bantu aku. Pria setuju membantu setelah teleponnya selesai." },
+    { id: "a5", script: [
+        { s: "M", t: "I'm thinking about taking five courses next semester." },
+        { s: "W", t: "Are you sure? That's a lot, especially since you're working twenty hours a week." }],
+      q: "What does the woman imply?",
+      options: ["The man may have too much to do", "The man should work more hours", "Five courses is the minimum required", "She is also taking five courses"], answer: 0,
+      explain: "'Are you sure? That's a lot ...' menyiratkan keraguan: lima mata kuliah ditambah kerja 20 jam/minggu mungkin terlalu berat." },
+    { id: "a6", script: [
+        { s: "W", t: "Have you seen my calculator? I need it for my statistics class." },
+        { s: "M", t: "Didn't you lend it to Sarah yesterday?" }],
+      q: "What does the man suggest?",
+      options: ["Sarah may have the calculator", "The woman should buy a new calculator", "He borrowed the calculator", "The statistics class was canceled"], answer: 0,
+      explain: "Pria menjawab dengan pertanyaan yang mengingatkan: kalkulatornya mungkin masih dipinjam Sarah." },
+    { id: "a7", script: [
+        { s: "M", t: "The cafeteria food has really improved this year." },
+        { s: "W", t: "You can say that again." }],
+      q: "What does the woman mean?",
+      options: ["She agrees with the man", "She wants the man to repeat himself", "She did not hear what the man said", "She thinks the food is worse"], answer: 0,
+      explain: "Idiom 'You can say that again' = setuju sekali. Bukan meminta mengulang ucapan." },
+    { id: "a8", script: [
+        { s: "W", t: "I'm going to the library. Do you need anything?" },
+        { s: "M", t: "Actually, could you return this book for me? It's due today." }],
+      q: "What does the man ask the woman to do?",
+      options: ["Return a book for him", "Buy him a new book", "Help him study at the library", "Check the library's hours"], answer: 0,
+      explain: "'could you return this book for me? It's due today.'" },
+    { id: "a9", script: [
+        { s: "M", t: "Did you understand the chemistry lecture today?" },
+        { s: "W", t: "Not really. It went right over my head." }],
+      q: "What does the woman mean?",
+      options: ["She did not understand the lecture", "She sat in the back of the room", "She thought the lecture was too short", "She missed the lecture"], answer: 0,
+      explain: "Idiom 'It went (right) over my head' = terlalu sulit, tidak paham." },
+    { id: "a10", script: [
+        { s: "W", t: "Why don't we study together for the final?" },
+        { s: "M", t: "That's a great idea. How about Thursday after class?" }],
+      q: "What will the speakers probably do?",
+      options: ["Study together on Thursday", "Take the final exam on Thursday", "Cancel their study plans", "Ask the professor for help"], answer: 0,
+      explain: "'Why don't we ...?' = ajakan. Pria setuju dan mengusulkan Kamis setelah kelas." },
+    { id: "a11", script: [
+        { s: "M", t: "I've called the repair office three times, and nobody has fixed my heater yet." },
+        { s: "W", t: "Maybe you should go there in person." }],
+      q: "What does the woman suggest the man do?",
+      options: ["Visit the repair office", "Call the office again", "Fix the heater himself", "Buy a new heater"], answer: 0,
+      explain: "'Maybe you should go there in person' = datang langsung, bukan menelepon lagi." },
+    { id: "a12", script: [
+        { s: "W", t: "Is Professor Lopez's class still meeting in room one oh five?" },
+        { s: "M", t: "No, it's been moved to the science building because of the construction." }],
+      q: "What does the man say about the class?",
+      options: ["It now meets in a different building", "It has been canceled", "It will start later than usual", "It is taught by a new professor"], answer: 0,
+      explain: "'it's been moved to the science building', jadi lokasinya pindah, kelasnya tetap ada." },
+    { id: "a13", script: [
+        { s: "M", t: "I'm so tired. I was up all night finishing my project." },
+        { s: "W", t: "No wonder you look exhausted." }],
+      q: "What does the woman mean?",
+      options: ["She understands why the man looks tired", "She is surprised the man finished his project", "She also stayed up all night", "She thinks the man looks healthy"], answer: 0,
+      explain: "'No wonder ...' = pantas saja. Wanita paham kenapa pria terlihat lelah." },
+    { id: "a14", script: [
+        { s: "W", t: "Do you want to go hiking this weekend?" },
+        { s: "M", t: "I'd love to, as long as it doesn't rain." }],
+      q: "What does the man mean?",
+      options: ["He will go hiking if the weather is good", "He does not enjoy hiking", "He is busy this weekend", "He wants to go hiking in the rain"], answer: 0,
+      explain: "'as long as it doesn't rain' = dengan syarat tidak hujan. Ia mau, tapi bergantung cuaca." },
+    { id: "a15", script: [
+        { s: "M", t: "Excuse me, is this seat taken?" },
+        { s: "W", t: "My friend just stepped out for a minute." }],
+      q: "What does the woman imply?",
+      options: ["The seat is not available", "The man can sit there", "Her friend has left for the day", "She is about to leave"], answer: 0,
+      explain: "Jawaban tidak langsung: temannya cuma keluar sebentar, jadi kursinya sudah ada yang punya." },
+    { id: "a16", script: [
+        { s: "W", t: "I heard you got an internship at the museum." },
+        { s: "M", t: "Yes, and I start next Monday. I can hardly wait!" }],
+      q: "How does the man feel about the internship?",
+      options: ["Excited", "Nervous", "Disappointed", "Bored"], answer: 0,
+      explain: "'I can hardly wait' = tidak sabar, artinya sangat antusias. Kata 'hardly' di sini bukan bermakna negatif." },
+    { id: "a17", script: [
+        { s: "M", t: "Should I bring anything to the party on Saturday?" },
+        { s: "W", t: "Just yourself. We've got plenty of food." }],
+      q: "What does the woman mean?",
+      options: ["The man does not need to bring anything", "The man should bring some food", "The party has been canceled", "The man should come alone"], answer: 0,
+      explain: "'Just yourself' = cukup datang saja; makanan sudah banyak." },
+    { id: "a18", script: [
+        { s: "W", t: "This printer is out of paper again." },
+        { s: "M", t: "There's a whole box of it in the supply closet." }],
+      q: "What does the man imply?",
+      options: ["The woman can get more paper from the closet", "The printer needs to be repaired", "He will buy more paper", "The supply closet is empty"], answer: 0,
+      explain: "Ia tidak menyuruh langsung, tapi menyiratkan: ambil saja kertas di lemari persediaan." },
+    { id: "a19", script: [
+        { s: "M", t: "Did you finish the reading for today's seminar?" },
+        { s: "W", t: "I barely got through the first chapter." }],
+      q: "What does the woman mean?",
+      options: ["She did not finish the reading", "She finished the reading easily", "She did not know about the reading", "She enjoyed the first chapter most"], answer: 0,
+      explain: "'barely got through the first chapter' = bab pertama saja nyaris tidak selesai, jadi bacaannya belum selesai." },
+    { id: "a20", script: [
+        { s: "W", t: "The bus is late again. We're going to miss the beginning of the movie." },
+        { s: "M", t: "Let's just take a taxi." }],
+      q: "What does the man suggest?",
+      options: ["Taking a taxi", "Waiting for the next bus", "Seeing a later movie", "Walking to the theater"], answer: 0,
+      explain: "'Let's just take a taxi' = usulan naik taksi supaya tidak terlambat." }
+  ],
+
+  /* ───────────── LISTENING PART B (Conversations) & PART C (Talks) ─────────────
      s: "M" = suara pria, "W" = suara wanita. Dibacakan oleh text-to-speech browser. */
   listening: [
     {

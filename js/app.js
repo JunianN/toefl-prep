@@ -34,9 +34,19 @@
     POOL[q.id] = { ...q, section: 'structure', kind: 'error', noShuffle: true, options: q.parts.filter(Array.isArray).map((p) => p[1]) };
   });
   D.reading.forEach((p) => p.questions.forEach((q) => { POOL[q.id] = { ...q, section: 'reading', kind: 'reading', ctx: { type: 'passage', id: p.id } }; }));
-  D.listening.forEach((a) => a.questions.forEach((q) => { POOL[q.id] = { ...q, section: 'listening', kind: 'listening', ctx: { type: 'audio', id: a.id } }; }));
+  // Listening dibagi seperti ITP: Part A (dialog pendek), B (percakapan), C (kuliah)
+  const PART_NAME = { A: 'Short Dialogues', B: 'Longer Conversations', C: 'Talks' };
+  const AUDIO = {};
+  D.listening.forEach((a) => { AUDIO[a.id] = { ...a, part: a.part || (/^Conversation/i.test(a.type) ? 'B' : 'C') }; });
+  (D.listeningA || []).forEach((a, k) => {
+    AUDIO[a.id] = { id: a.id, part: 'A', title: `Short Dialogue ${k + 1}`, type: 'Part A · Short Dialogue', intro: 'Dengarkan dialog pendek, lalu jawab pertanyaannya.', script: a.script };
+    POOL[a.id] = { id: a.id, q: a.q, options: a.options, answer: a.answer, explain: a.explain, section: 'listening', kind: 'listening', part: 'A', ctx: { type: 'audio', id: a.id } };
+  });
+  D.listening.forEach((a) => a.questions.forEach((q) => { POOL[q.id] = { ...q, section: 'listening', kind: 'listening', part: AUDIO[a.id].part, ctx: { type: 'audio', id: a.id } }; }));
   const findPassage = (id) => D.reading.find((p) => p.id === id);
-  const findAudio = (id) => D.listening.find((a) => a.id === id);
+  const findAudio = (id) => AUDIO[id];
+  const audiosOfPart = (p) => D.listening.filter((a) => AUDIO[a.id].part === p);
+  const spkName = (s) => (s === 'W' ? 'Woman' : s === 'N' ? 'Narrator' : 'Man');
 
   function prepare(q) {
     if (q.noShuffle) return { ...q };
@@ -83,9 +93,12 @@
       const male = /(^|[^e])male|david|mark|guy|ryan|christopher|eric|daniel|alex|fred|james|tom|andrew|brian|george|google uk english male/i;
       this.voiceW = base.find((v) => female.test(v.name)) || base[0] || null;
       this.voiceM = base.find((v) => male.test(v.name) && !female.test(v.name) && v !== this.voiceW) || base.find((v) => v !== this.voiceW) || this.voiceW;
+      // Narator (pembaca pertanyaan): suara ketiga bila ada, selain itu pakai suara pria
+      this.voiceN = base.find((v) => v !== this.voiceW && v !== this.voiceM && !female.test(v.name))
+        || this.voices.find((v) => v !== this.voiceW && v !== this.voiceM && !female.test(v.name)) || this.voiceM;
     },
     split(text) { return text.match(/[^.!?]+[.!?]+["”']?|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) || [text]; },
-    play(id, script, rate, onUpdate) {
+    play(id, script, rate, onUpdate, onDone) {
       if (!this.supported) return;
       this.stop();
       if (!this.voices.length) this.load();
@@ -96,14 +109,14 @@
       let i = 0;
       const next = () => {
         if (token !== this.token) return;
-        if (i >= queue.length) { this.playing = false; this.line = -1; this.currentId = null; onUpdate && onUpdate(); return; }
+        if (i >= queue.length) { this.playing = false; this.line = -1; this.currentId = null; onUpdate && onUpdate(); onDone && onDone(); return; }
         const { s, sp, li } = queue[i++];
         const u = new SpeechSynthesisUtterance(s);
-        const v = sp === 'W' ? this.voiceW : this.voiceM;
+        const v = sp === 'W' ? this.voiceW : sp === 'N' ? this.voiceN : this.voiceM;
         if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
         u.rate = rate;
         // Jika hanya ada satu suara, bedakan pembicara lewat pitch
-        u.pitch = this.voiceW === this.voiceM ? (sp === 'W' ? 1.25 : 0.8) : 1;
+        u.pitch = this.voiceW === this.voiceM ? (sp === 'W' ? 1.25 : sp === 'N' ? 1 : 0.8) : 1;
         u.onend = next; u.onerror = next;
         this.line = li; onUpdate && onUpdate();
         speechSynthesis.speak(u);
@@ -138,11 +151,13 @@
       answers: items.map(() => null), revealed: items.map(() => false),
       idx: 0, start: Date.now(), plays: {},
       limit: cfg.mode === 'sim' && cfg.secPerQ ? Math.round(cfg.secPerQ * items.length) : null,
+      // Mode ujian Listening: audio otomatis 1×, pertanyaan dibacakan, jeda menjawab, tanpa kembali
+      exam: cfg.section === 'listening' && cfg.mode === 'sim', phase: [], heard: {}, cdLeft: 0,
       back: cfg.back || '#/' + cfg.section, cfg
     };
     go('#/quiz');
   }
-  function stopTimers() { if (timerId) { clearInterval(timerId); timerId = null; } TTS.stop(); }
+  function stopTimers() { if (timerId) { clearInterval(timerId); timerId = null; } stopCd(); TTS.stop(); }
   function timeLeft() { return S.limit - (Date.now() - S.start) / 1000; }
   function tickTimer() {
     if (!S || S.done || !S.limit) return;
@@ -155,13 +170,55 @@
   function finish(timeUp = false) {
     if (!S || S.done) return;
     if (timerId) { clearInterval(timerId); timerId = null; }
-    TTS.stop();
+    stopCd(); TTS.stop();
     S.done = true; S.timeUp = timeUp; S.end = Date.now();
     S.correct = S.items.reduce((n, q, i) => n + (S.answers[i] === q.answer ? 1 : 0), 0);
     if (S.mode === 'sim') S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
     addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: S.items.length, secs: Math.round((S.end - S.start) / 1000), date: S.end });
     go('#/result');
   }
+
+  /* ───────── Listening exam flow (gaya ITP) ─────────
+     Per soal: [audio, sekali per dialog/percakapan] → narator membacakan pertanyaan → jeda menjawab → soal berikutnya. */
+  const ANSWER_SECS = 12; // ITP memberi sekitar 12 detik per soal
+  let cdTimer = null;
+  function stopCd() { if (cdTimer) { clearInterval(cdTimer); cdTimer = null; } }
+  const examPlay = (id, script, then) => TTS.play(id, script, store.get('rate', 0.95), updatePlayer, then);
+  const isCurrent = (i) => S && !S.done && S.idx === i;
+
+  function examEnter(i) {
+    if (!S || !S.exam || !isCurrent(i) || S.phase[i]) return;
+    if (!TTS.supported) { S.phase[i] = 'answer'; return; } // tanpa TTS: tampilkan teks soal biasa
+    const q = S.items[i], a = findAudio(q.ctx.id);
+    const ask = () => {
+      if (!isCurrent(i)) return;
+      S.phase[i] = 'question'; render(true);
+      examPlay(a.id, [{ s: 'N', t: q.q }], () => examAnswer(i));
+    };
+    if (a.part === 'A' || !S.heard[a.id]) {
+      S.phase[i] = 'talk'; S.heard[a.id] = true; render(true);
+      examPlay(a.id, a.script, ask);
+    } else ask();
+  }
+  function examAnswer(i) {
+    if (!isCurrent(i)) return;
+    S.phase[i] = 'answer'; S.cdLeft = ANSWER_SECS; render(true);
+    stopCd();
+    cdTimer = setInterval(() => {
+      if (!isCurrent(i)) return stopCd();
+      S.cdLeft--;
+      const n = document.getElementById('cd'); if (n) n.textContent = S.cdLeft;
+      const bar = document.getElementById('cdbar'); if (bar) bar.style.width = (S.cdLeft / ANSWER_SECS) * 100 + '%';
+      if (S.cdLeft <= 0) examNext();
+    }, 1000);
+  }
+  function examNext() {
+    stopCd(); TTS.stop();
+    if (!S || S.done) return;
+    if (S.idx >= S.items.length - 1) return finish();
+    S.idx++; render(true);
+  }
+  const examCanAnswer = () => !S.exam || !TTS.supported || ['question', 'answer'].includes(S.phase[S.idx]);
 
   /* ───────── Router ───────── */
   const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult };
@@ -203,7 +260,7 @@
     const counts = {
       structure: D.structure.length + D.written.length,
       reading: D.reading.reduce((n, p) => n + p.questions.length, 0),
-      listening: D.listening.reduce((n, a) => n + a.questions.length, 0)
+      listening: D.listening.reduce((n, a) => n + a.questions.length, 0) + (D.listeningA || []).length
     };
     const card = (route, icon, title, desc, meterVal, meterLbl) => `
       <a class="card section-card" href="#/${route}">
@@ -234,7 +291,7 @@
       <div class="grid cols-3" style="margin-bottom:28px">
         ${card('structure', '✍️', 'Structure & Written Expression', 'Melengkapi kalimat dan menemukan kesalahan grammar, gaya TOEFL ITP.', sectionStat('structure'), counts.structure + ' soal')}
         ${card('reading', '📖', 'Reading Comprehension', 'Passage akademik dengan soal main idea, detail, kosakata, dan inferensi.', sectionStat('reading'), counts.reading + ' soal')}
-        ${card('listening', '🎧', 'Listening Comprehension', 'Percakapan kampus dan kuliah singkat yang dibacakan oleh browser.', sectionStat('listening'), counts.listening + ' soal')}
+        ${card('listening', '🎧', 'Listening Comprehension', 'Dialog pendek, percakapan kampus, dan kuliah singkat dengan format Part A/B/C seperti ITP.', sectionStat('listening'), counts.listening + ' soal')}
         ${card('vocab', '🗂️', 'Kosakata Akademik', 'Flashcard dan kuis sinonim untuk kata-kata yang sering muncul di TOEFL.', pct(known, D.vocab.length), D.vocab.length + ' kata')}
         ${card('writing', '📝', 'Writing', 'Academic Discussion dan esai dengan timer, penghitung kata, dan checklist.', 0, D.writing.length + ' prompt')}
         ${card('progress', '📈', 'Progres & Estimasi Skor', 'Riwayat latihan, skor terbaik per bagian, dan estimasi skor ITP.', 0, 'statistik')}
@@ -329,33 +386,55 @@
   }
 
   function viewListening() {
-    const total = D.listening.reduce((n, a) => n + a.questions.length, 0);
-    return { html: `
-      <div class="page-head">
-        <div class="eyebrow">Section 1</div>
-        <h1>Listening Comprehension</h1>
-        <p>Audio dibacakan oleh fitur text-to-speech browser kamu. Gunakan headphone. Di mode latihan kamu boleh memutar ulang dan melihat transkrip setelah menjawab; di simulasi audio hanya bisa diputar <b>sekali</b>.</p>
-      </div>
-      ${TTS.supported ? '' : `<div class="callout" style="margin-bottom:16px"><b>Browser ini tidak mendukung text-to-speech.</b> Coba Chrome, Edge, atau Safari versi terbaru. Kamu tetap bisa berlatih dengan membaca transkrip.</div>`}
-      <div class="grid cols-2" style="margin-bottom:16px">
-        ${D.listening.map((a) => `
+    const nA = (D.listeningA || []).length;
+    const sim = simListeningPlan();
+    const audioCards = (list) => list.map((a) => `
           <div class="card option-card">
             <div class="row"><span class="pill">${esc(a.type)}</span><span class="spacer"></span><span class="muted small">${a.questions.length} soal</span></div>
             <h3 style="margin:4px 0 0">${esc(a.title)}</h3>
             <p>${esc(a.intro)}</p>
             <div><button class="btn" data-act="start-listening:${a.id}">Latihan</button></div>
-          </div>`).join('')}
+          </div>`).join('');
+    const partHead = (p, desc, itp) => `<div class="row" style="margin:26px 0 10px"><h2 style="margin:0">Part ${p}: ${PART_NAME[p]}</h2><span class="pill">${itp}</span></div><p class="muted" style="margin-top:0">${desc}</p>`;
+    return { html: `
+      <div class="page-head">
+        <div class="eyebrow">Section 1</div>
+        <h1>Listening Comprehension</h1>
+        <p>Formatnya mengikuti TOEFL ITP: <b>Part A</b> dialog pendek, <b>Part B</b> percakapan panjang, <b>Part C</b> kuliah/talk. Audio dibacakan oleh text-to-speech browser; gunakan headphone. Di mode latihan kamu boleh memutar ulang dan melihat transkrip setelah menjawab.</p>
       </div>
-      ${modeCard('Simulasi Listening', `Semua ${D.listening.length} audio (${total} soal). Audio hanya diputar sekali, tanpa transkrip sampai selesai.`, '<span class="pill accent">1× putar</span>', 'sim-listening', 'Mulai simulasi')}
-      <div class="card" style="margin-top:16px">
+      ${TTS.supported ? '' : `<div class="callout" style="margin-bottom:16px"><b>Browser ini tidak mendukung text-to-speech.</b> Coba Chrome, Edge, atau Safari versi terbaru. Kamu tetap bisa berlatih dengan membaca transkrip.</div>`}
+
+      <div class="card option-card" style="border-color:var(--accent)">
+        <div class="row"><h3 style="margin:0">Simulasi gaya ITP</h3><span class="spacer"></span><span class="pill accent">mode ujian</span></div>
+        <p>${sim.a} dialog Part A + ${sim.b} percakapan Part B + ${sim.c} talk Part C (±${sim.total} soal). Seperti di ruang ujian: audio berjalan otomatis <b>sekali</b>, <b>teks pertanyaan tidak ditampilkan</b> melainkan dibacakan narator, ada jeda ${ANSWER_SECS} detik untuk menjawab, lalu otomatis lanjut. Tidak bisa kembali ke soal sebelumnya.</p>
+        <div><button class="btn" data-act="sim-listening" ${TTS.supported ? '' : 'disabled'}>Mulai simulasi</button></div>
+      </div>
+
+      ${partHead('A', 'Dua orang berbicara singkat, lalu narator bertanya. Banyak menguji idiom dan makna tersirat.', 'ITP: 30 soal')}
+      ${modeCard('Latihan dialog pendek', `10 dialog acak dari ${nA} dialog. Pembahasan menjelaskan arti idiomnya.`, `<span class="pill">${nA} dialog</span>`, 'start-listening-a', 'Mulai latihan')}
+
+      ${partHead('B', 'Percakapan lebih panjang tentang kehidupan kampus, masing-masing diikuti beberapa soal.', 'ITP: 8 soal')}
+      <div class="grid cols-2">${audioCards(audiosOfPart('B'))}</div>
+
+      ${partHead('C', 'Kuliah atau talk akademik singkat, masing-masing diikuti beberapa soal.', 'ITP: 12 soal')}
+      <div class="grid cols-2">${audioCards(audiosOfPart('C'))}</div>
+
+      <div class="card" style="margin-top:24px">
         <h3>Strategi Listening</h3>
         <ul class="tips">
-          <li>Baca pertanyaan sebelum audio diputar supaya tahu informasi apa yang dicari.</li>
-          <li>Topik/tujuan percakapan biasanya disebut di <b>awal</b>.</li>
-          <li>Waspadai angka pengecoh: sering ada dua angka disebut, hanya satu yang ditanyakan.</li>
-          <li>Perhatikan kata sinyal: <i>but, actually, here's what I suggest, the main point is</i>.</li>
+          <li><b>Part A</b>: fokus pada kalimat <b>pembicara kedua</b>; jawabannya hampir selalu ada di sana.</li>
+          <li><b>Part A</b>: jawaban benar biasanya <b>parafrase</b>. Hati-hati dengan opsi yang memakai kata yang terdengar sama (misalnya <i>piece of cake</i> → "something to eat").</li>
+          <li>Hafalkan idiom umum: <i>tell me about it, you can say that again, give me a hand, went over my head, I can hardly wait</i>.</li>
+          <li>Di ujian asli pilihan jawaban tercetak di buku soal: lirik pilihannya sebelum audio dimulai untuk menebak topiknya.</li>
+          <li><b>Part B/C</b>: topik dan tujuan biasanya disebut di <b>awal</b>; waspadai angka pengecoh.</li>
         </ul>
       </div>` };
+  }
+  // Komposisi simulasi Listening (ITP asli: 30 + 8 + 12 soal)
+  function simListeningPlan() {
+    const a = Math.min(15, (D.listeningA || []).length), b = Math.min(2, audiosOfPart('B').length), c = Math.min(3, audiosOfPart('C').length);
+    const avg = (list) => (list.length ? list.reduce((n, x) => n + x.questions.length, 0) / list.length : 0);
+    return { a, b, c, total: Math.round(a + b * avg(audiosOfPart('B')) + c * avg(audiosOfPart('C'))) };
   }
 
   /* ───────── View: Quiz ───────── */
@@ -365,7 +444,8 @@
     if (q.kind === 'vocab') return q.q;
     return esc(q.q);
   }
-  const typeLabel = (q) => ({ completion: 'Structure: lengkapi kalimat', error: 'Written Expression: pilih bagian yang SALAH', reading: 'Reading', listening: 'Listening', vocab: 'Kosakata: pilih sinonim terdekat' }[q.kind] || '');
+  const typeLabel = (q) => (q.kind === 'listening' && q.part ? `Listening · Part ${q.part}: ${PART_NAME[q.part]}`
+    : { completion: 'Structure: lengkapi kalimat', error: 'Written Expression: pilih bagian yang SALAH', reading: 'Reading', listening: 'Listening', vocab: 'Kosakata: pilih sinonim terdekat' }[q.kind] || '');
 
   function passageHtml(q) {
     const p = findPassage(q.ctx.id);
@@ -383,7 +463,7 @@
   function transcriptHtml(a, open = false) {
     const playingThis = TTS.currentId === a.id;
     return `<details class="transcript" ${open ? 'open' : ''}><summary>Transkrip</summary>
-      ${a.script.map((l, i) => `<p data-line="${i}" class="${playingThis && TTS.line === i ? 'speaking' : ''}"><span class="spk">${l.s === 'W' ? 'Woman' : 'Man'}</span>${esc(l.t)}</p>`).join('')}
+      ${a.script.map((l, i) => `<p data-line="${i}" class="${playingThis && TTS.line === i ? 'speaking' : ''}"><span class="spk">${spkName(l.s)}</span>${esc(l.t)}</p>`).join('')}
     </details>`;
   }
 
@@ -394,6 +474,21 @@
     const exhausted = sim && plays >= 1 && TTS.currentId !== a.id;
     const showT = !TTS.supported || (!sim && S.revealed[i]);
     const rate = store.get('rate', 0.95);
+    const rateSel = `<label class="small muted">Kecepatan
+        <select id="rateSel" data-change="rate">
+          ${[[0.8, 'Lambat'], [0.95, 'Normal'], [1.1, 'Cepat']].map(([v, l]) => `<option value="${v}" ${rate === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>`;
+    if (S.exam && TTS.supported) {
+      // Mode ujian: tanpa tombol play; audio berjalan otomatis
+      return `<div class="card ctx" data-key="${a.id}">
+        <div class="eyebrow">Part ${a.part} · ${PART_NAME[a.part]}</div><h3>${a.part === 'A' ? 'Short Dialogue' : esc(a.type.split('·')[0].trim())}</h3>
+        <p class="muted" style="margin:0">${esc(a.intro)}</p>
+        <div class="player"><div class="play-btn" id="examIcon" aria-hidden="true">🎧</div>
+          <div><div id="ttsStatus"><b>Menunggu…</b></div><div class="muted small">Diputar otomatis, hanya sekali, seperti ujian asli.</div></div></div>
+        ${rateSel}
+        <p class="muted small" style="margin:12px 0 0">Transkrip tersedia di halaman hasil.</p>
+      </div>`;
+    }
     return `<div class="card ctx" data-key="${a.id}">
       <div class="eyebrow">${esc(a.type)}</div><h3>${esc(a.title)}</h3>
       <p class="muted" style="margin:0">${esc(a.intro)}</p>
@@ -403,10 +498,7 @@
         <div><div id="ttsStatus"><b>Tekan ▶ untuk mendengarkan</b></div>
           <div class="muted small">${sim ? (plays ? 'Audio sudah diputar (maks. 1×).' : 'Simulasi: audio hanya bisa diputar 1×.') : 'Boleh diputar ulang.'}</div></div>
       </div>
-      <label class="small muted">Kecepatan
-        <select id="rateSel" data-change="rate">
-          ${[[0.8, 'Lambat'], [0.95, 'Normal'], [1.1, 'Cepat']].map(([v, l]) => `<option value="${v}" ${rate === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select></label>` : `<div class="callout" style="margin-top:14px">Text-to-speech tidak tersedia; baca transkrip di bawah.</div>`}
+      ${rateSel}` : `<div class="callout" style="margin-top:14px">Text-to-speech tidak tersedia; baca transkrip di bawah.</div>`}
       ${showT ? transcriptHtml(a) : `<p class="muted small" style="margin:12px 0 0">${sim ? 'Transkrip tersedia di halaman hasil.' : 'Transkrip muncul setelah kamu menjawab.'}</p>`}
     </div>`;
   }
@@ -414,7 +506,14 @@
   function updatePlayer() {
     const btn = document.getElementById('playBtn');
     const st = document.getElementById('ttsStatus');
-    if (!btn || !S) return;
+    if (!S) return;
+    if (S.exam) {
+      const ph = S.phase[S.idx];
+      document.getElementById('examIcon')?.classList.toggle('playing', TTS.playing);
+      if (st) st.innerHTML = TTS.playing ? (ph === 'question' ? '<b>Narator membacakan pertanyaan…</b>' : '<b>Sedang diputar…</b>') : (ph === 'answer' ? '<b>Waktunya menjawab</b>' : '<b>Menunggu…</b>');
+      return;
+    }
+    if (!btn) return;
     const id = (btn.dataset.act || '').split(':')[1];
     const on = TTS.playing && TTS.currentId === id;
     btn.textContent = on ? '■' : '▶';
@@ -434,13 +533,23 @@
     const chosen = S.answers[i];
     const answeredCount = S.answers.filter((a) => a !== null).length;
 
+    const exam = S.exam && TTS.supported;
+    const phase = S.phase[i];
+    const locked = exam && !examCanAnswer();
     const ctx = q.ctx ? (q.ctx.type === 'passage' ? passageHtml(q) : audioHtml(q, i)) : '';
     const opts = q.options.map((o, k) => {
       let cls = '';
       if (revealed) { if (k === q.answer) cls = 'correct'; else if (k === chosen) cls = 'wrong'; }
       else if (k === chosen) cls = 'selected';
-      return `<button class="opt ${cls}" data-act="choose:${k}" role="radio" aria-checked="${k === chosen}" ${revealed ? 'disabled' : ''}><span class="letter">${LETTERS[k]}</span><span>${esc(o)}</span></button>`;
+      return `<button class="opt ${cls}" data-act="choose:${k}" role="radio" aria-checked="${k === chosen}" ${revealed || locked ? 'disabled' : ''}><span class="letter">${LETTERS[k]}</span><span>${esc(o)}</span></button>`;
     }).join('');
+    // Mode ujian: teks pertanyaan TIDAK ditampilkan, hanya dibacakan narator
+    const examPrompt = !exam ? '' : `<div class="exam-msg">${
+      phase === 'talk' ? (q.part === 'A' ? '🎧 Dengarkan dialognya…' : '🎧 Dengarkan baik-baik. Pertanyaan dibacakan setelah audio selesai.')
+      : phase === 'question' ? '🔊 Narator membacakan pertanyaan…'
+      : phase === 'answer' ? `✍️ Pilih jawaban. Soal berikutnya dalam <b id="cd">${S.cdLeft}</b> detik`
+      : 'Bersiap…'}</div>
+      ${phase === 'answer' ? `<div class="cdbar"><span id="cdbar" style="width:${(S.cdLeft / ANSWER_SECS) * 100}%"></span></div>` : ''}`;
 
     let feedback = '';
     if (revealed) {
@@ -452,7 +561,10 @@
 
     const isLast = i === n - 1;
     let nav;
-    if (sim) {
+    if (exam) {
+      nav = `<span class="kbd-hint">Tidak bisa kembali ke soal sebelumnya, seperti ujian asli.</span>
+        <button class="btn ${phase === 'answer' ? '' : 'ghost'}" data-act="next">${isLast ? 'Selesai' : 'Berikutnya →'}</button>`;
+    } else if (sim) {
       nav = `<button class="btn ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← Sebelumnya</button>
         ${isLast ? '<button class="btn" data-act="submit">Kumpulkan</button>' : '<button class="btn" data-act="next">Berikutnya →</button>'}`;
     } else {
@@ -462,7 +574,7 @@
     }
 
     const unanswered = n - answeredCount;
-    const palette = sim ? `<div class="card palette">
+    const palette = sim && !exam ? `<div class="card palette">
         <div class="row"><b>Navigasi soal</b><span class="spacer"></span><span class="muted small">${answeredCount}/${n} dijawab</span></div>
         <div class="palette-grid">${S.items.map((_, k) => `<button class="${S.answers[k] !== null ? 'done' : ''} ${k === i ? 'current' : ''}" data-act="goto:${k}" aria-label="Soal ${k + 1}">${k + 1}</button>`).join('')}</div>
         ${S.confirmSubmit && unanswered ? `<p class="warn-text">Masih ada ${unanswered} soal yang belum dijawab. Klik "Kumpulkan" sekali lagi untuk mengumpulkan.</p>` : ''}
@@ -478,12 +590,12 @@
           <button class="btn ghost sm" data-act="exit">${S.confirmExit ? 'Yakin keluar? Klik lagi' : 'Keluar'}</button>
         </div>
       </div>
-      <div class="progress"><span style="width:${((sim ? answeredCount : i + (revealed ? 1 : 0)) / n) * 100}%"></span></div>
+      <div class="progress"><span style="width:${((exam ? i : sim ? answeredCount : i + (revealed ? 1 : 0)) / n) * 100}%"></span></div>
       <div class="quiz-grid ${ctx ? 'has-ctx' : ''}">
         ${ctx}
         <div class="card qcard">
           <div class="qtype">${typeLabel(q)}</div>
-          <div class="qprompt">${promptHtml(q)}</div>
+          ${exam ? examPrompt : `<div class="qprompt">${promptHtml(q)}</div>`}
           <div class="options" role="radiogroup">${opts}</div>
           ${feedback}
           <div class="qnav">${nav}</div>
@@ -503,12 +615,14 @@
           ctxEl.scrollTop = Math.max(0, hl.offsetTop - ctxEl.offsetTop - 16);
         }
         S._lastPara = q.ctx ? `${q.ctx.id}:${q.para}` : null;
+        if (S.exam) examEnter(i);
       }
     };
   }
 
   function choose(k) {
     const i = S.idx;
+    if (!examCanAnswer()) return;
     if (S.mode === 'sim') { S.answers[i] = k; S.confirmSubmit = false; return render(true); }
     if (S.revealed[i]) return;
     S.answers[i] = k; S.revealed[i] = true;
@@ -516,6 +630,7 @@
     render(true);
   }
   function move(delta) {
+    if (S.exam) { if (delta > 0) examNext(); return; } // ujian: maju saja
     const n = S.items.length;
     const j = S.idx + delta;
     if (j < 0) return;
@@ -533,7 +648,9 @@
     const est = itpEstimate(S.section, p);
     const msg = p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
     const onlyWrong = !!S.onlyWrong;
-    const audios = [...new Set(S.items.filter((q) => q.ctx && q.ctx.type === 'audio').map((q) => q.ctx.id))].map(findAudio);
+    // Transkrip Part B/C ditampilkan di atas; Part A langsung di tiap soal
+    const audios = [...new Set(S.items.filter((q) => q.ctx && q.ctx.type === 'audio' && q.part !== 'A').map((q) => q.ctx.id))].map(findAudio);
+    const miniT = (q) => (q.part === 'A' ? `<div class="mini-transcript">${findAudio(q.ctx.id).script.map((l) => `<div><span class="spk">${spkName(l.s)}</span>${esc(l.t)}</div>`).join('')}</div>` : '');
 
     const review = S.items.map((q, i) => {
       const ok = S.answers[i] === q.answer;
@@ -541,6 +658,7 @@
       const ctxTag = q.ctx ? `<span class="pill">${esc(q.ctx.type === 'passage' ? findPassage(q.ctx.id).title : findAudio(q.ctx.id).title)}</span> ` : '';
       return `<div class="review-item">
         <div class="row" style="margin-bottom:6px"><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? '✓ Benar' : '✗ Salah'}</span>${ctxTag}<span class="muted small">Soal ${i + 1}</span></div>
+        ${miniT(q)}
         <div class="qprompt">${promptHtml(q)}</div>
         ${ok ? '' : `<div class="ans-line bad">Jawabanmu: ${S.answers[i] === null ? '<i>tidak dijawab</i>' : `${LETTERS[S.answers[i]]}. ${esc(q.options[S.answers[i]])}`}</div>`}
         <div class="ans-line ok">Kunci: <b>${LETTERS[q.answer]}. ${esc(q.options[q.answer])}</b></div>
@@ -795,9 +913,23 @@
     startSession({ section: 'reading', mode, title: pid ? ps[0].title : 'Simulasi Reading', items, secPerQ: 66 });
   }
   function startListening(aid, mode) {
-    const as = aid ? [findAudio(aid)] : D.listening;
-    const items = as.flatMap((a) => a.questions.map((q) => POOL[q.id]));
-    startSession({ section: 'listening', mode, title: aid ? as[0].title : 'Simulasi Listening', items });
+    const qsOf = (list) => list.flatMap((a) => a.questions.map((q) => POOL[q.id]));
+    if (mode === 'sim') {
+      // Urutan seperti ITP: Part A → Part B → Part C, masing-masing dipilih acak
+      const plan = simListeningPlan();
+      const items = [
+        ...shuffle(D.listeningA || []).slice(0, plan.a).map((a) => POOL[a.id]),
+        ...qsOf(shuffle(audiosOfPart('B')).slice(0, plan.b)),
+        ...qsOf(shuffle(audiosOfPart('C')).slice(0, plan.c))
+      ];
+      return startSession({ section: 'listening', mode, title: 'Simulasi Listening (gaya ITP)', items });
+    }
+    if (aid === 'A') {
+      const items = shuffle(D.listeningA || []).slice(0, 10).map((a) => POOL[a.id]);
+      return startSession({ section: 'listening', mode, title: 'Part A: Short Dialogues', items });
+    }
+    const a = findAudio(aid);
+    startSession({ section: 'listening', mode, title: a.title, items: qsOf([a]) });
   }
   function startReview() {
     const order = { structure: 0, listening: 1, reading: 2 };
@@ -818,6 +950,7 @@
       case 'start-reading': return startReading(arg, 'practice');
       case 'sim-reading': return startReading(null, 'sim');
       case 'start-listening': return startListening(arg, 'practice');
+      case 'start-listening-a': return startListening('A', 'practice');
       case 'sim-listening': return startListening(null, 'sim');
       case 'review-mistakes': return startReview();
 

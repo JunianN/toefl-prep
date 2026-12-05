@@ -190,6 +190,11 @@ kbd { font-family: inherit; font-size: .75rem; padding: 1px 6px; border: 1px sol
 .transcript summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .transcript p { margin: .5em 0; font-size: .95rem; }
 .transcript p.speaking { background: var(--hl); border-radius: 6px; }
+.exam-msg { font-size: 1.05rem; font-weight: 600; padding: 14px 16px; border-radius: 11px; background: var(--accent-soft); color: var(--text); margin-bottom: 12px; }
+.cdbar { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin: -4px 0 16px; }
+.cdbar > span { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
+.mini-transcript { font-size: .9rem; background: var(--surface-2); border-radius: 9px; padding: 8px 12px; margin-bottom: 8px; }
+.mini-transcript > div { margin: 2px 0; }
 .spk { font-weight: 700; color: var(--muted); font-size: .8rem; margin-right: 6px; }
 select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
 
