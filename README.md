@@ -1,0 +1,31 @@
+# TOEFL Prep
+
+Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa server).
+
+## Fitur
+- **Structure & Written Expression**: sentence completion dan error identification gaya TOEFL ITP.
+- **Reading**: passage akademik; paragraf yang dirujuk soal disorot otomatis.
+- **Listening**: percakapan dan kuliah dibacakan lewat text-to-speech browser (dua suara, kecepatan bisa diatur).
+- **Kosakata**: flashcard 40 kata akademik, kuis sinonim, penanda "sudah hafal".
+- **Writing**: prompt Academic Discussion dan esai, timer, penghitung kata, draf tersimpan otomatis, checklist.
+- **Mode Latihan** (pembahasan langsung) dan **Mode Simulasi** (berwaktu, nilai di akhir).
+- **Bank kesalahan**: soal yang salah bisa diulang.
+- **Progres**: riwayat, streak harian, estimasi kasar skor ITP. Semua tersimpan di `localStorage`.
+- Mode gelap, responsif, pintasan keyboard (`A`–`D`, `Enter`).
+
+## Menjalankan
+Buka `index.html` langsung di browser (Chrome/Edge disarankan untuk Listening).
+
+Untuk online gratis: push ke GitHub, lalu aktifkan **Settings → Pages → Deploy from branch** (root).
+
+## Menambah soal
+Semua soal ada di [`js/data.js`](js/data.js). Tambahkan objek baru ke array yang sesuai dengan `id` unik.
+`answer` adalah indeks opsi yang benar (0 = opsi pertama). Opsi diacak otomatis, jadi jangan sebut huruf A/B/C/D di `explain`.
+
+## Struktur
+```
+index.html      kerangka halaman
+css/style.css   tampilan (tema terang/gelap)
+js/data.js      bank soal, kosakata, prompt writing
+js/app.js       routing, mesin kuis, TTS, progres
+```

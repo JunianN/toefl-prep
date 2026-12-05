@@ -1,0 +1,968 @@
+(() => {
+  'use strict';
+
+  const D = window.TOEFL_DATA;
+  const app = document.getElementById('app');
+  const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+  const SECTION_LABEL = {
+    structure: 'Structure', reading: 'Reading', listening: 'Listening',
+    vocab: 'Kosakata', writing: 'Writing', review: 'Ulang Kesalahan'
+  };
+  // Rentang skor bagian TOEFL ITP (untuk estimasi kasar)
+  const ITP_RANGE = { listening: [31, 68], structure: [31, 68], reading: [31, 67] };
+
+  /* ───────── Utilities ───────── */
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('toefl:' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('toefl:' + k, JSON.stringify(v)); } catch { /* storage penuh/diblokir */ } }
+  };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtTime = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fmtDate = (ts) => new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const pct = (c, t) => (t ? Math.round((c / t) * 100) : 0);
+  const wordCount = (t) => (t.trim().match(/\S+/g) || []).length;
+  const itpEstimate = (section, p) => { const r = ITP_RANGE[section]; return r ? Math.round(r[0] + (p / 100) * (r[1] - r[0])) : null; };
+
+  /* ───────── Question pool ───────── */
+  const POOL = {};
+  D.structure.forEach((q) => { POOL[q.id] = { ...q, section: 'structure', kind: 'completion' }; });
+  D.written.forEach((q) => {
+    POOL[q.id] = { ...q, section: 'structure', kind: 'error', noShuffle: true, options: q.parts.filter(Array.isArray).map((p) => p[1]) };
+  });
+  D.reading.forEach((p) => p.questions.forEach((q) => { POOL[q.id] = { ...q, section: 'reading', kind: 'reading', ctx: { type: 'passage', id: p.id } }; }));
+  D.listening.forEach((a) => a.questions.forEach((q) => { POOL[q.id] = { ...q, section: 'listening', kind: 'listening', ctx: { type: 'audio', id: a.id } }; }));
+  const findPassage = (id) => D.reading.find((p) => p.id === id);
+  const findAudio = (id) => D.listening.find((a) => a.id === id);
+
+  function prepare(q) {
+    if (q.noShuffle) return { ...q };
+    const order = shuffle(q.options.map((_, i) => i));
+    return { ...q, options: order.map((i) => q.options[i]), answer: order.indexOf(q.answer) };
+  }
+
+  /* ───────── Persistent progress ───────── */
+  function addHistory(entry) {
+    const h = store.get('history', []);
+    h.push(entry);
+    store.set('history', h.slice(-300));
+    const days = new Set(store.get('days', []));
+    days.add(dayKey());
+    store.set('days', [...days].slice(-400));
+  }
+  function streak() {
+    const days = new Set(store.get('days', []));
+    let n = 0; const d = new Date();
+    if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1); // streak tetap hidup sampai akhir hari ini
+    while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function markMistake(id, ok) {
+    if (!POOL[id]) return;
+    const m = new Set(store.get('mistakes', []));
+    ok ? m.delete(id) : m.add(id);
+    store.set('mistakes', [...m]);
+  }
+  const mistakes = () => store.get('mistakes', []).filter((id) => POOL[id]);
+  const knownWords = () => new Set(store.get('known', []));
+
+  /* ───────── Text-to-speech (Listening) ───────── */
+  const TTS = {
+    supported: 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window,
+    voices: [], token: 0, playing: false, currentId: null, line: -1,
+    load() {
+      if (!this.supported) return;
+      const all = speechSynthesis.getVoices();
+      this.voices = all.filter((v) => /^en[-_]/i.test(v.lang));
+      const us = this.voices.filter((v) => /en[-_]US/i.test(v.lang));
+      const base = us.length ? us : this.voices;
+      const female = /female|zira|aria|jenny|michelle|samantha|susan|karen|moira|tessa|victoria|fiona|serena|ava|allison|libby|sonia|hazel|emma|google us english/i;
+      const male = /(^|[^e])male|david|mark|guy|ryan|christopher|eric|daniel|alex|fred|james|tom|andrew|brian|george|google uk english male/i;
+      this.voiceW = base.find((v) => female.test(v.name)) || base[0] || null;
+      this.voiceM = base.find((v) => male.test(v.name) && !female.test(v.name) && v !== this.voiceW) || base.find((v) => v !== this.voiceW) || this.voiceW;
+    },
+    split(text) { return text.match(/[^.!?]+[.!?]+["”']?|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) || [text]; },
+    play(id, script, rate, onUpdate) {
+      if (!this.supported) return;
+      this.stop();
+      if (!this.voices.length) this.load();
+      const queue = [];
+      script.forEach((line, li) => this.split(line.t).forEach((s) => queue.push({ s, sp: line.s, li })));
+      const token = ++this.token;
+      this.playing = true; this.currentId = id;
+      let i = 0;
+      const next = () => {
+        if (token !== this.token) return;
+        if (i >= queue.length) { this.playing = false; this.line = -1; this.currentId = null; onUpdate && onUpdate(); return; }
+        const { s, sp, li } = queue[i++];
+        const u = new SpeechSynthesisUtterance(s);
+        const v = sp === 'W' ? this.voiceW : this.voiceM;
+        if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+        u.rate = rate;
+        // Jika hanya ada satu suara, bedakan pembicara lewat pitch
+        u.pitch = this.voiceW === this.voiceM ? (sp === 'W' ? 1.25 : 0.8) : 1;
+        u.onend = next; u.onerror = next;
+        this.line = li; onUpdate && onUpdate();
+        speechSynthesis.speak(u);
+      };
+      next();
+    },
+    stop() {
+      this.token++;
+      const wasPlaying = this.playing;
+      this.playing = false; this.currentId = null; this.line = -1;
+      if (this.supported && (wasPlaying || speechSynthesis.speaking)) speechSynthesis.cancel();
+    },
+    say(text) {
+      if (!this.supported) return;
+      this.stop(); if (!this.voices.length) this.load();
+      const u = new SpeechSynthesisUtterance(text);
+      if (this.voiceW) { u.voice = this.voiceW; u.lang = this.voiceW.lang; } else u.lang = 'en-US';
+      u.rate = 0.9; speechSynthesis.speak(u);
+    }
+  };
+  if (TTS.supported) { TTS.load(); speechSynthesis.onvoiceschanged = () => TTS.load(); }
+
+  /* ───────── Quiz session ───────── */
+  let S = null;
+  let timerId = null;
+
+  function startSession(cfg) {
+    stopTimers();
+    const items = cfg.items.map(prepare);
+    S = {
+      ...cfg, items,
+      answers: items.map(() => null), revealed: items.map(() => false),
+      idx: 0, start: Date.now(), plays: {},
+      limit: cfg.mode === 'sim' && cfg.secPerQ ? Math.round(cfg.secPerQ * items.length) : null,
+      back: cfg.back || '#/' + cfg.section, cfg
+    };
+    go('#/quiz');
+  }
+  function stopTimers() { if (timerId) { clearInterval(timerId); timerId = null; } TTS.stop(); }
+  function timeLeft() { return S.limit - (Date.now() - S.start) / 1000; }
+  function tickTimer() {
+    if (!S || S.done || !S.limit) return;
+    const left = timeLeft();
+    const el = document.getElementById('timer');
+    if (el) { el.textContent = '⏱ ' + fmtTime(left); el.classList.toggle('warn', left < 60); }
+    if (left <= 0) finish(true);
+  }
+
+  function finish(timeUp = false) {
+    if (!S || S.done) return;
+    if (timerId) { clearInterval(timerId); timerId = null; }
+    TTS.stop();
+    S.done = true; S.timeUp = timeUp; S.end = Date.now();
+    S.correct = S.items.reduce((n, q, i) => n + (S.answers[i] === q.answer ? 1 : 0), 0);
+    if (S.mode === 'sim') S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
+    addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: S.items.length, secs: Math.round((S.end - S.start) / 1000), date: S.end });
+    go('#/result');
+  }
+
+  /* ───────── Router ───────── */
+  const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult };
+  const currentRoute = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || '');
+  function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+
+  function render(keepScroll = false) {
+    const r = currentRoute();
+    const view = routes[r] || viewHome;
+    // simpan posisi scroll panel passage saat re-render di dalam kuis
+    const ctxEl = document.querySelector('.ctx');
+    const ctxKey = ctxEl && ctxEl.dataset.key, ctxScroll = ctxEl && ctxEl.scrollTop;
+    const out = view();
+    if (out == null) return; // view melakukan redirect
+    app.innerHTML = out.html;
+    document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === r || (r === 'quiz' || r === 'result' ? a.dataset.route === (S && S.section) : false)));
+    const newCtx = document.querySelector('.ctx');
+    if (keepScroll && newCtx && newCtx.dataset.key === ctxKey) newCtx.scrollTop = ctxScroll;
+    out.after && out.after();
+  }
+
+  window.addEventListener('hashchange', () => {
+    const r = currentRoute();
+    if (r !== 'quiz' && S && !S.done) { stopTimers(); S = null; }
+    if (r !== 'quiz') TTS.stop();
+    if (r !== 'writing') pauseWriteTimer();
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  /* ───────── Views: Home ───────── */
+  function viewHome() {
+    const h = store.get('history', []).filter((e) => e.section !== 'writing');
+    const recent = h.slice(-10);
+    const avg = recent.length ? Math.round(recent.reduce((s, e) => s + pct(e.correct, e.total), 0) / recent.length) : null;
+    const known = knownWords().size;
+    const m = mistakes().length;
+    const sectionStat = (sec) => { const e = h.filter((x) => x.section === sec); return e.length ? Math.max(...e.map((x) => pct(x.correct, x.total))) : 0; };
+    const counts = {
+      structure: D.structure.length + D.written.length,
+      reading: D.reading.reduce((n, p) => n + p.questions.length, 0),
+      listening: D.listening.reduce((n, a) => n + a.questions.length, 0)
+    };
+    const card = (route, icon, title, desc, meterVal, meterLbl) => `
+      <a class="card section-card" href="#/${route}">
+        <div class="row"><div class="icon">${icon}</div><span class="spacer"></span><span class="pill">${meterLbl}</span></div>
+        <h3>${title}</h3><p>${desc}</p>
+        <div class="meter" title="Skor terbaik"><span style="width:${meterVal}%"></span></div>
+      </a>`;
+    return { html: `
+      <section class="hero">
+        <div>
+          <div class="eyebrow">Latihan TOEFL interaktif</div>
+          <h1>Belajar TOEFL sedikit-sedikit, tapi rutin.</h1>
+          <p class="lead">Kerjakan soal Structure, Reading, dan Listening dengan pembahasan berbahasa Indonesia, hafalkan kosakata akademik, dan latih Writing dengan timer. Semua progres tersimpan di browser kamu.</p>
+          <div class="row">
+            <a class="btn" href="#/structure">Mulai latihan</a>
+            ${m ? `<button class="btn soft" data-act="review-mistakes">Ulang ${m} soal yang salah</button>` : ''}
+          </div>
+        </div>
+        <div class="card stats-card">
+          <div class="stat"><span class="num">${streak()}🔥</span><span class="lbl">hari berturut-turut</span></div>
+          <div class="stat"><span class="num">${h.length}</span><span class="lbl">sesi diselesaikan</span></div>
+          <div class="stat"><span class="num">${avg === null ? '–' : avg + '%'}</span><span class="lbl">rata-rata 10 sesi terakhir</span></div>
+          <div class="stat"><span class="num">${known}/${D.vocab.length}</span><span class="lbl">kosakata dihafal</span></div>
+        </div>
+      </section>
+
+      <h2>Pilih bagian</h2>
+      <div class="grid cols-3" style="margin-bottom:28px">
+        ${card('structure', '✍️', 'Structure & Written Expression', 'Melengkapi kalimat dan menemukan kesalahan grammar, gaya TOEFL ITP.', sectionStat('structure'), counts.structure + ' soal')}
+        ${card('reading', '📖', 'Reading Comprehension', 'Passage akademik dengan soal main idea, detail, kosakata, dan inferensi.', sectionStat('reading'), counts.reading + ' soal')}
+        ${card('listening', '🎧', 'Listening Comprehension', 'Percakapan kampus dan kuliah singkat yang dibacakan oleh browser.', sectionStat('listening'), counts.listening + ' soal')}
+        ${card('vocab', '🗂️', 'Kosakata Akademik', 'Flashcard dan kuis sinonim untuk kata-kata yang sering muncul di TOEFL.', pct(known, D.vocab.length), D.vocab.length + ' kata')}
+        ${card('writing', '📝', 'Writing', 'Academic Discussion dan esai dengan timer, penghitung kata, dan checklist.', 0, D.writing.length + ' prompt')}
+        ${card('progress', '📈', 'Progres & Estimasi Skor', 'Riwayat latihan, skor terbaik per bagian, dan estimasi skor ITP.', 0, 'statistik')}
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Format TOEFL ITP (Paper-based)</h3>
+          <div class="table-wrap"><table class="table">
+            <tr><th>Bagian</th><th>Soal</th><th>Waktu</th></tr>
+            <tr><td>Listening Comprehension</td><td>50</td><td>±35 menit</td></tr>
+            <tr><td>Structure & Written Expression</td><td>40</td><td>25 menit</td></tr>
+            <tr><td>Reading Comprehension</td><td>50</td><td>55 menit</td></tr>
+          </table></div>
+          <p class="muted small" style="margin:10px 0 0">Rentang skor total 310–677. Banyak kampus dan beasiswa di Indonesia meminta 450–550.</p>
+        </div>
+        <div class="card">
+          <h3>Cara memakai web ini</h3>
+          <ul class="tips">
+            <li><b>Mode Latihan</b>: jawaban dan pembahasan langsung muncul setelah memilih. Cocok untuk belajar.</li>
+            <li><b>Mode Simulasi</b>: pakai timer, nilai muncul di akhir. Cocok untuk mengukur kemampuan.</li>
+            <li>Soal yang salah otomatis masuk <b>bank kesalahan</b> untuk diulang.</li>
+            <li>Pintasan keyboard: <kbd>A</kbd>–<kbd>D</kbd> atau <kbd>1</kbd>–<kbd>4</kbd> untuk memilih, <kbd>Enter</kbd> untuk lanjut.</li>
+          </ul>
+        </div>
+      </div>` };
+  }
+
+  /* ───────── Views: Section pages ───────── */
+  const modeCard = (title, desc, meta, act, label, cls = '') => `
+    <div class="card option-card">
+      <div class="row"><h3 style="margin:0">${title}</h3><span class="spacer"></span>${meta}</div>
+      <p>${desc}</p>
+      <div><button class="btn ${cls}" data-act="${act}">${label}</button></div>
+    </div>`;
+
+  function viewStructure() {
+    const nC = D.structure.length, nW = D.written.length;
+    return { html: `
+      <div class="page-head">
+        <div class="eyebrow">Section 2</div>
+        <h1>Structure & Written Expression</h1>
+        <p>Bagian ini menguji grammar formal. Di <b>Structure</b> kamu memilih kata yang melengkapi kalimat; di <b>Written Expression</b> kamu memilih bagian bergaris bawah yang salah.</p>
+      </div>
+      <div class="grid cols-2" style="margin-bottom:24px">
+        ${modeCard('Sentence Completion', 'Lengkapi kalimat dengan pilihan yang tepat. Pembahasan muncul setelah menjawab.', `<span class="pill">${nC} soal</span>`, 'start-structure:completion', 'Mulai latihan')}
+        ${modeCard('Error Identification', 'Temukan satu bagian bergaris bawah yang salah secara grammar.', `<span class="pill">${nW} soal</span>`, 'start-structure:error', 'Mulai latihan')}
+        ${modeCard('Latihan Campuran', 'Semua soal Structure dan Written Expression diacak.', `<span class="pill">${nC + nW} soal</span>`, 'start-structure:mixed', 'Mulai latihan', 'soft')}
+        ${modeCard('Simulasi', `25 soal acak dengan timer ±${Math.round(25 * 37.5 / 60)} menit, seperti tempo ujian asli (40 soal / 25 menit). Nilai muncul di akhir.`, '<span class="pill accent">⏱ berwaktu</span>', 'sim-structure', 'Mulai simulasi')}
+      </div>
+      <div class="card">
+        <h3>Pola yang paling sering diuji</h3>
+        <ul class="tips">
+          <li><b>Subjek dan verb</b>: setiap klausa butuh tepat satu subjek dan satu verb utama. Cek dulu apakah kalimatnya sudah punya verb.</li>
+          <li><b>Subject-verb agreement</b>: abaikan frasa di antara subjek dan verb ("The list <i>of items</i> <b>is</b>...").</li>
+          <li><b>Inversi</b>: setelah <i>Not until, Rarely, Seldom, Only after, Never</i> di awal kalimat.</li>
+          <li><b>Parallel structure</b>: item dalam daftar harus berbentuk sama (noun-noun-noun, to V-to V-to V).</li>
+          <li><b>Subjunctive</b>: <i>suggest/insist/It is essential that</i> + verb dasar.</li>
+          <li><b>Kata yang tertukar</b>: for/since, than/as, despite/although, a/an.</li>
+        </ul>
+      </div>` };
+  }
+
+  function viewReading() {
+    const total = D.reading.reduce((n, p) => n + p.questions.length, 0);
+    return { html: `
+      <div class="page-head">
+        <div class="eyebrow">Section 3</div>
+        <h1>Reading Comprehension</h1>
+        <p>Baca passage akademik lalu jawab soal tentang ide pokok, detail, kosakata dalam konteks, tujuan penulis, dan inferensi. Paragraf yang dirujuk soal akan disorot otomatis.</p>
+      </div>
+      <div class="grid cols-3" style="margin-bottom:16px">
+        ${D.reading.map((p) => `
+          <div class="card option-card">
+            <div class="row"><span class="pill">${esc(p.topic)}</span><span class="spacer"></span><span class="muted small">${wordCount(p.paras.join(' '))} kata · ${p.questions.length} soal</span></div>
+            <h3 style="margin:4px 0 0">${esc(p.title)}</h3>
+            <p>${esc(p.paras[0].slice(0, 110))}…</p>
+            <div><button class="btn" data-act="start-reading:${p.id}">Latihan</button></div>
+          </div>`).join('')}
+      </div>
+      ${modeCard('Simulasi Reading', `Semua ${D.reading.length} passage (${total} soal) dengan timer ±${Math.round(total * 66 / 60)} menit, setara tempo ujian asli (50 soal / 55 menit).`, '<span class="pill accent">⏱ berwaktu</span>', 'sim-reading', 'Mulai simulasi')}
+      <div class="card" style="margin-top:16px">
+        <h3>Strategi Reading</h3>
+        <ul class="tips">
+          <li>Baca kalimat pertama tiap paragraf dulu untuk menangkap alur, baru kerjakan soal.</li>
+          <li>Soal <b>vocabulary</b>: ganti kata dengan pilihan jawaban, lalu cek apakah maknanya tetap masuk akal di kalimat itu.</li>
+          <li>Soal <b>NOT/EXCEPT</b>: cari tiga opsi yang ADA di teks; sisanya adalah jawaban.</li>
+          <li>Soal <b>inference</b>: jawaban tidak tertulis langsung, tapi harus didukung teks. Hindari opsi yang terlalu ekstrem.</li>
+        </ul>
+      </div>` };
+  }
+
+  function viewListening() {
+    const total = D.listening.reduce((n, a) => n + a.questions.length, 0);
+    return { html: `
+      <div class="page-head">
+        <div class="eyebrow">Section 1</div>
+        <h1>Listening Comprehension</h1>
+        <p>Audio dibacakan oleh fitur text-to-speech browser kamu. Gunakan headphone. Di mode latihan kamu boleh memutar ulang dan melihat transkrip setelah menjawab; di simulasi audio hanya bisa diputar <b>sekali</b>.</p>
+      </div>
+      ${TTS.supported ? '' : `<div class="callout" style="margin-bottom:16px"><b>Browser ini tidak mendukung text-to-speech.</b> Coba Chrome, Edge, atau Safari versi terbaru. Kamu tetap bisa berlatih dengan membaca transkrip.</div>`}
+      <div class="grid cols-2" style="margin-bottom:16px">
+        ${D.listening.map((a) => `
+          <div class="card option-card">
+            <div class="row"><span class="pill">${esc(a.type)}</span><span class="spacer"></span><span class="muted small">${a.questions.length} soal</span></div>
+            <h3 style="margin:4px 0 0">${esc(a.title)}</h3>
+            <p>${esc(a.intro)}</p>
+            <div><button class="btn" data-act="start-listening:${a.id}">Latihan</button></div>
+          </div>`).join('')}
+      </div>
+      ${modeCard('Simulasi Listening', `Semua ${D.listening.length} audio (${total} soal). Audio hanya diputar sekali, tanpa transkrip sampai selesai.`, '<span class="pill accent">1× putar</span>', 'sim-listening', 'Mulai simulasi')}
+      <div class="card" style="margin-top:16px">
+        <h3>Strategi Listening</h3>
+        <ul class="tips">
+          <li>Baca pertanyaan sebelum audio diputar supaya tahu informasi apa yang dicari.</li>
+          <li>Topik/tujuan percakapan biasanya disebut di <b>awal</b>.</li>
+          <li>Waspadai angka pengecoh: sering ada dua angka disebut, hanya satu yang ditanyakan.</li>
+          <li>Perhatikan kata sinyal: <i>but, actually, here's what I suggest, the main point is</i>.</li>
+        </ul>
+      </div>` };
+  }
+
+  /* ───────── View: Quiz ───────── */
+  function promptHtml(q) {
+    if (q.kind === 'completion') return esc(q.q).replace(/_{3,}/, '<span class="blank"></span>');
+    if (q.kind === 'error') return q.parts.map((p) => (Array.isArray(p) ? `<u class="seg">${esc(p[1])}<sup>${p[0]}</sup></u>` : esc(p))).join('');
+    if (q.kind === 'vocab') return q.q;
+    return esc(q.q);
+  }
+  const typeLabel = (q) => ({ completion: 'Structure: lengkapi kalimat', error: 'Written Expression: pilih bagian yang SALAH', reading: 'Reading', listening: 'Listening', vocab: 'Kosakata: pilih sinonim terdekat' }[q.kind] || '');
+
+  function passageHtml(q) {
+    const p = findPassage(q.ctx.id);
+    const paras = p.paras.map((t, k) => {
+      let html = esc(t);
+      if (q.word && q.para === k + 1) {
+        const w = esc(q.word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        html = html.replace(new RegExp(`\\b(${w})\\b`, 'i'), '<mark>$1</mark>');
+      }
+      return `<p data-para="${k + 1}" class="${q.para === k + 1 ? 'hl' : ''}"><span class="pnum">${k + 1}</span>${html}</p>`;
+    }).join('');
+    return `<div class="card ctx passage" data-key="${p.id}"><div class="eyebrow">Reading passage</div><h3>${esc(p.title)}</h3>${paras}</div>`;
+  }
+
+  function transcriptHtml(a, open = false) {
+    const playingThis = TTS.currentId === a.id;
+    return `<details class="transcript" ${open ? 'open' : ''}><summary>Transkrip</summary>
+      ${a.script.map((l, i) => `<p data-line="${i}" class="${playingThis && TTS.line === i ? 'speaking' : ''}"><span class="spk">${l.s === 'W' ? 'Woman' : 'Man'}</span>${esc(l.t)}</p>`).join('')}
+    </details>`;
+  }
+
+  function audioHtml(q, i) {
+    const a = findAudio(q.ctx.id);
+    const sim = S.mode === 'sim';
+    const plays = S.plays[a.id] || 0;
+    const exhausted = sim && plays >= 1 && TTS.currentId !== a.id;
+    const showT = !TTS.supported || (!sim && S.revealed[i]);
+    const rate = store.get('rate', 0.95);
+    return `<div class="card ctx" data-key="${a.id}">
+      <div class="eyebrow">${esc(a.type)}</div><h3>${esc(a.title)}</h3>
+      <p class="muted" style="margin:0">${esc(a.intro)}</p>
+      ${TTS.supported ? `
+      <div class="player">
+        <button class="play-btn" id="playBtn" data-act="play:${a.id}" ${exhausted ? 'disabled' : ''} aria-label="Putar audio">▶</button>
+        <div><div id="ttsStatus"><b>Tekan ▶ untuk mendengarkan</b></div>
+          <div class="muted small">${sim ? (plays ? 'Audio sudah diputar (maks. 1×).' : 'Simulasi: audio hanya bisa diputar 1×.') : 'Boleh diputar ulang.'}</div></div>
+      </div>
+      <label class="small muted">Kecepatan
+        <select id="rateSel" data-change="rate">
+          ${[[0.8, 'Lambat'], [0.95, 'Normal'], [1.1, 'Cepat']].map(([v, l]) => `<option value="${v}" ${rate === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>` : `<div class="callout" style="margin-top:14px">Text-to-speech tidak tersedia; baca transkrip di bawah.</div>`}
+      ${showT ? transcriptHtml(a) : `<p class="muted small" style="margin:12px 0 0">${sim ? 'Transkrip tersedia di halaman hasil.' : 'Transkrip muncul setelah kamu menjawab.'}</p>`}
+    </div>`;
+  }
+
+  function updatePlayer() {
+    const btn = document.getElementById('playBtn');
+    const st = document.getElementById('ttsStatus');
+    if (!btn || !S) return;
+    const id = (btn.dataset.act || '').split(':')[1];
+    const on = TTS.playing && TTS.currentId === id;
+    btn.textContent = on ? '■' : '▶';
+    btn.classList.toggle('playing', on);
+    btn.setAttribute('aria-label', on ? 'Hentikan audio' : 'Putar audio');
+    if (st) st.innerHTML = on ? '<b>Sedang diputar…</b>' : (S.plays[id] ? '<b>Selesai diputar</b>' : '<b>Tekan ▶ untuk mendengarkan</b>');
+    if (S.mode === 'sim' && !on && S.plays[id] >= 1) btn.disabled = true;
+    document.querySelectorAll('.transcript p').forEach((p) => p.classList.toggle('speaking', on && +p.dataset.line === TTS.line));
+  }
+
+  function viewQuiz() {
+    if (!S) { go('#/'); return null; }
+    if (S.done) { go('#/result'); return null; }
+    const i = S.idx, n = S.items.length, q = S.items[i];
+    const sim = S.mode === 'sim';
+    const revealed = !sim && S.revealed[i];
+    const chosen = S.answers[i];
+    const answeredCount = S.answers.filter((a) => a !== null).length;
+
+    const ctx = q.ctx ? (q.ctx.type === 'passage' ? passageHtml(q) : audioHtml(q, i)) : '';
+    const opts = q.options.map((o, k) => {
+      let cls = '';
+      if (revealed) { if (k === q.answer) cls = 'correct'; else if (k === chosen) cls = 'wrong'; }
+      else if (k === chosen) cls = 'selected';
+      return `<button class="opt ${cls}" data-act="choose:${k}" role="radio" aria-checked="${k === chosen}" ${revealed ? 'disabled' : ''}><span class="letter">${LETTERS[k]}</span><span>${esc(o)}</span></button>`;
+    }).join('');
+
+    let feedback = '';
+    if (revealed) {
+      const ok = chosen === q.answer;
+      feedback = `<div class="feedback ${ok ? 'ok' : 'bad'}" role="status"><strong>${ok ? 'Benar!' : chosen === null ? 'Dilewati.' : 'Kurang tepat.'}</strong>
+        ${ok ? '' : `<div>Jawaban yang benar: <b>${LETTERS[q.answer]}. ${esc(q.options[q.answer])}</b></div>`}
+        <p>${esc(q.explain)}</p></div>`;
+    }
+
+    const isLast = i === n - 1;
+    let nav;
+    if (sim) {
+      nav = `<button class="btn ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← Sebelumnya</button>
+        ${isLast ? '<button class="btn" data-act="submit">Kumpulkan</button>' : '<button class="btn" data-act="next">Berikutnya →</button>'}`;
+    } else {
+      nav = `<span class="kbd-hint"><kbd>A</kbd>–<kbd>D</kbd> pilih · <kbd>Enter</kbd> lanjut</span>
+        ${revealed ? (isLast ? '<button class="btn" data-act="submit">Lihat hasil</button>' : '<button class="btn" data-act="next">Berikutnya →</button>')
+          : '<button class="btn ghost" data-act="skip">Lewati</button>'}`;
+    }
+
+    const unanswered = n - answeredCount;
+    const palette = sim ? `<div class="card palette">
+        <div class="row"><b>Navigasi soal</b><span class="spacer"></span><span class="muted small">${answeredCount}/${n} dijawab</span></div>
+        <div class="palette-grid">${S.items.map((_, k) => `<button class="${S.answers[k] !== null ? 'done' : ''} ${k === i ? 'current' : ''}" data-act="goto:${k}" aria-label="Soal ${k + 1}">${k + 1}</button>`).join('')}</div>
+        ${S.confirmSubmit && unanswered ? `<p class="warn-text">Masih ada ${unanswered} soal yang belum dijawab. Klik "Kumpulkan" sekali lagi untuk mengumpulkan.</p>` : ''}
+        <button class="btn ${isLast ? '' : 'ghost'}" data-act="submit">Kumpulkan & lihat nilai</button>
+      </div>` : '';
+
+    const html = `<section class="quiz">
+      <div class="quiz-bar">
+        <div><div class="eyebrow">${sim ? 'Simulasi' : 'Latihan'} · ${SECTION_LABEL[S.section]}</div><h2>${esc(S.title)}</h2></div>
+        <div class="quiz-meta">
+          ${S.limit ? `<span class="timer" id="timer">⏱ ${fmtTime(timeLeft())}</span>` : ''}
+          <span class="pill">Soal ${i + 1}/${n}</span>
+          <button class="btn ghost sm" data-act="exit">${S.confirmExit ? 'Yakin keluar? Klik lagi' : 'Keluar'}</button>
+        </div>
+      </div>
+      <div class="progress"><span style="width:${((sim ? answeredCount : i + (revealed ? 1 : 0)) / n) * 100}%"></span></div>
+      <div class="quiz-grid ${ctx ? 'has-ctx' : ''}">
+        ${ctx}
+        <div class="card qcard">
+          <div class="qtype">${typeLabel(q)}</div>
+          <div class="qprompt">${promptHtml(q)}</div>
+          <div class="options" role="radiogroup">${opts}</div>
+          ${feedback}
+          <div class="qnav">${nav}</div>
+        </div>
+      </div>
+      ${palette}
+    </section>`;
+
+    return {
+      html,
+      after() {
+        if (S.limit && !timerId) timerId = setInterval(tickTimer, 1000);
+        updatePlayer();
+        const hl = document.querySelector('.passage p.hl');
+        const ctxEl = document.querySelector('.ctx');
+        if (hl && ctxEl && S._lastPara !== `${q.ctx.id}:${q.para}`) {
+          ctxEl.scrollTop = Math.max(0, hl.offsetTop - ctxEl.offsetTop - 16);
+        }
+        S._lastPara = q.ctx ? `${q.ctx.id}:${q.para}` : null;
+      }
+    };
+  }
+
+  function choose(k) {
+    const i = S.idx;
+    if (S.mode === 'sim') { S.answers[i] = k; S.confirmSubmit = false; return render(true); }
+    if (S.revealed[i]) return;
+    S.answers[i] = k; S.revealed[i] = true;
+    markMistake(S.items[i].id, k === S.items[i].answer);
+    render(true);
+  }
+  function move(delta) {
+    const n = S.items.length;
+    const j = S.idx + delta;
+    if (j < 0) return;
+    if (j >= n) return S.mode === 'sim' ? null : finish();
+    S.idx = j; S.confirmExit = false;
+    render(true);
+    document.querySelector('.qcard')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  /* ───────── View: Result ───────── */
+  function viewResult() {
+    if (!S || !S.done) { go('#/'); return null; }
+    const n = S.items.length, c = S.correct, p = pct(c, n);
+    const secs = Math.round((S.end - S.start) / 1000);
+    const est = itpEstimate(S.section, p);
+    const msg = p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
+    const onlyWrong = !!S.onlyWrong;
+    const audios = [...new Set(S.items.filter((q) => q.ctx && q.ctx.type === 'audio').map((q) => q.ctx.id))].map(findAudio);
+
+    const review = S.items.map((q, i) => {
+      const ok = S.answers[i] === q.answer;
+      if (onlyWrong && ok) return '';
+      const ctxTag = q.ctx ? `<span class="pill">${esc(q.ctx.type === 'passage' ? findPassage(q.ctx.id).title : findAudio(q.ctx.id).title)}</span> ` : '';
+      return `<div class="review-item">
+        <div class="row" style="margin-bottom:6px"><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? '✓ Benar' : '✗ Salah'}</span>${ctxTag}<span class="muted small">Soal ${i + 1}</span></div>
+        <div class="qprompt">${promptHtml(q)}</div>
+        ${ok ? '' : `<div class="ans-line bad">Jawabanmu: ${S.answers[i] === null ? '<i>tidak dijawab</i>' : `${LETTERS[S.answers[i]]}. ${esc(q.options[S.answers[i]])}`}</div>`}
+        <div class="ans-line ok">Kunci: <b>${LETTERS[q.answer]}. ${esc(q.options[q.answer])}</b></div>
+        <div class="explain">${esc(q.explain)}</div>
+      </div>`;
+    }).join('') || '<p class="empty">Semua jawaban benar 🎉</p>';
+
+    return { html: `
+      <div class="card" style="margin-bottom:18px">
+        <div class="result-head">
+          <div class="score-ring" style="--p:${p}"><div><div><b>${p}%</b><span class="muted small">${c}/${n} benar</span></div></div></div>
+          <div style="flex:1;min-width:240px">
+            <div class="eyebrow">${S.mode === 'sim' ? 'Hasil simulasi' : 'Hasil latihan'} · ${SECTION_LABEL[S.section]}</div>
+            <h2>${esc(S.title)}</h2>
+            <p>${msg}${S.timeUp ? ' <b>(Waktu habis)</b>' : ''}</p>
+            <div class="row">
+              <span class="pill">⏱ ${fmtTime(secs)}</span>
+              ${est ? `<span class="pill accent" title="Perkiraan kasar berdasarkan persentase, bukan konversi resmi">Estimasi skor bagian ITP: ${est}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:18px">
+          <button class="btn" data-act="retry">Ulangi</button>
+          <a class="btn ghost" href="${S.back}">Kembali</a>
+          ${mistakes().length ? `<button class="btn soft" data-act="review-mistakes">Bank kesalahan (${mistakes().length})</button>` : ''}
+        </div>
+      </div>
+      ${audios.length ? `<div class="card" style="margin-bottom:18px"><h3>Transkrip audio</h3>${audios.map((a) => `<div><b>${esc(a.title)}</b>${transcriptHtml(a)}</div>`).join('')}</div>` : ''}
+      <div class="card">
+        <div class="row" style="margin-bottom:6px"><h3 style="margin:0">Pembahasan</h3><span class="spacer"></span>
+          <label class="small"><input type="checkbox" data-change="only-wrong" ${onlyWrong ? 'checked' : ''}> Hanya yang salah</label></div>
+        ${review}
+      </div>` };
+  }
+
+  /* ───────── View: Vocab ───────── */
+  const V = { tab: 'cards', i: 0, flipped: false, onlyUnknown: false };
+  function vocabDeck() {
+    const known = knownWords();
+    return V.onlyUnknown ? D.vocab.filter((v) => !known.has(v.w)) : D.vocab;
+  }
+  function viewVocab() {
+    const known = knownWords();
+    const tabs = `<div class="tabs" role="tablist">
+      ${[['cards', 'Flashcard'], ['quiz', 'Kuis sinonim'], ['list', 'Daftar kata']].map(([k, l]) => `<button role="tab" class="${V.tab === k ? 'active' : ''}" data-act="vtab:${k}">${l}</button>`).join('')}
+    </div>`;
+    let body = '';
+    if (V.tab === 'cards') {
+      const deck = vocabDeck();
+      if (!deck.length) {
+        body = `<div class="card empty"><h3>Semua kata sudah dihafal 🎉</h3><p>Matikan filter untuk mengulang semua kartu.</p><button class="btn" data-act="vfilter">Tampilkan semua</button></div>`;
+      } else {
+        if (V.i >= deck.length) V.i = 0;
+        const v = deck[V.i];
+        body = `<div class="flash-wrap">
+          <div class="row" style="margin-bottom:12px">
+            <span class="pill">${V.i + 1} / ${deck.length}</span>
+            <span class="pill ok">${known.size} dihafal</span><span class="spacer"></span>
+            <label class="small"><input type="checkbox" data-change="vfilter" ${V.onlyUnknown ? 'checked' : ''}> Hanya yang belum hafal</label>
+          </div>
+          <div class="flashcard ${V.flipped ? 'flipped' : ''}" data-act="flip" role="button" tabindex="0" aria-label="Balik kartu">
+            <div class="flash-inner">
+              <div class="flash-face"><div class="muted small">${esc(v.pos)}</div><div class="flash-word">${esc(v.w)}</div>
+                ${known.has(v.w) ? '<span class="pill ok" style="margin-top:8px">✓ hafal</span>' : ''}
+                <div class="muted small" style="margin-top:18px">Klik atau tekan <kbd>Spasi</kbd> untuk membalik</div></div>
+              <div class="flash-face flash-back"><div class="flash-word" style="font-size:1.6rem">${esc(v.id)}</div>
+                <div style="margin-top:6px">sinonim: <b>${esc(v.syn)}</b></div>
+                <div class="ex">“${esc(v.ex)}”</div></div>
+            </div>
+          </div>
+          <div class="row" style="justify-content:center">
+            <button class="btn ghost" data-act="vprev" aria-label="Kartu sebelumnya">←</button>
+            <button class="btn ghost" data-act="vsay">🔊 Dengar</button>
+            <button class="btn ghost" data-act="vunknown">Belum hafal</button>
+            <button class="btn" data-act="vknown">Sudah hafal ✓</button>
+            <button class="btn ghost" data-act="vnext" aria-label="Kartu berikutnya">→</button>
+          </div>
+          <p class="muted small" style="text-align:center;margin-top:12px"><kbd>←</kbd> <kbd>→</kbd> pindah kartu · <kbd>K</kbd> sudah hafal · <kbd>U</kbd> belum hafal</p>
+        </div>`;
+      }
+    } else if (V.tab === 'quiz') {
+      body = `<div class="grid cols-2">
+        ${modeCard('Kuis Sinonim (10 soal)', 'Pilih sinonim yang paling dekat maknanya. Kata diambil acak dari seluruh daftar.', `<span class="pill">${D.vocab.length} kata</span>`, 'vquiz:all', 'Mulai kuis')}
+        ${modeCard('Kuis Kata yang Belum Hafal', 'Fokus pada kata-kata yang belum kamu tandai "sudah hafal".', `<span class="pill">${D.vocab.length - known.size} kata</span>`, 'vquiz:unknown', 'Mulai kuis', 'soft')}
+      </div>`;
+    } else {
+      body = `<div class="vocab-list">${D.vocab.map((v) => `<div class="vocab-item ${known.has(v.w) ? 'known' : ''}">
+        <div class="row"><b>${esc(v.w)}</b><span class="muted small">${esc(v.pos)}</span><span class="spacer"></span>${known.has(v.w) ? '<span class="pill ok">✓</span>' : ''}</div>
+        <div>${esc(v.id)}</div><div class="muted small">≈ ${esc(v.syn)}</div></div>`).join('')}</div>`;
+    }
+    return { html: `
+      <div class="page-head"><div class="eyebrow">Kosakata</div><h1>Kosakata Akademik</h1>
+        <p>Kata-kata ini sering muncul di soal vocabulary Reading dan Listening. Hafalkan dengan flashcard, lalu uji dengan kuis sinonim.</p></div>
+      ${tabs}${body}` };
+  }
+  function vocabQuiz(onlyUnknown) {
+    const known = knownWords();
+    let base = onlyUnknown ? D.vocab.filter((v) => !known.has(v.w)) : D.vocab;
+    if (base.length < 4) base = D.vocab;
+    const picks = shuffle(base).slice(0, Math.min(10, base.length));
+    const items = picks.map((v) => {
+      const distract = shuffle(D.vocab.filter((x) => x.syn !== v.syn)).slice(0, 3).map((x) => x.syn);
+      return {
+        id: 'v:' + v.w, kind: 'vocab', section: 'vocab',
+        q: `Which word is closest in meaning to <b>“${esc(v.w)}”</b>?<div class="muted small" style="font-weight:400;margin-top:6px">“${esc(v.ex)}”</div>`,
+        options: [v.syn, ...distract], answer: 0,
+        explain: `${v.w} (${v.pos}) = ${v.syn}. Artinya: ${v.id}.`
+      };
+    });
+    startSession({ section: 'vocab', mode: 'practice', title: onlyUnknown ? 'Kuis kata yang belum hafal' : 'Kuis sinonim', items, back: '#/vocab' });
+  }
+
+  /* ───────── View: Writing ───────── */
+  const W = { id: null, left: 0, running: false, timer: null, checks: {} };
+  function pauseWriteTimer() { if (W.timer) { clearInterval(W.timer); W.timer = null; } W.running = false; }
+  function updateWriteTimer() {
+    const el = document.getElementById('wtimer');
+    if (el) { el.textContent = '⏱ ' + fmtTime(W.left); el.classList.toggle('warn', W.left < 60); }
+    const b = document.getElementById('wtoggle');
+    if (b) b.textContent = W.running ? 'Jeda' : (W.left <= 0 ? 'Waktu habis' : 'Mulai timer');
+  }
+  function viewWriting() {
+    if (!W.id) {
+      return { html: `
+        <div class="page-head"><div class="eyebrow">Writing</div><h1>Latihan Writing</h1>
+          <p>Pilih prompt, nyalakan timer, lalu tulis. Draf tersimpan otomatis. Setelah selesai, nilai tulisanmu sendiri dengan checklist dan bandingkan dengan kerangka jawaban.</p></div>
+        <div class="grid cols-2">
+          ${D.writing.map((w) => {
+            const draft = store.get('draft:' + w.id, '');
+            return `<div class="card option-card">
+              <div class="row"><span class="pill accent">${esc(w.kind)}</span><span class="spacer"></span><span class="muted small">${w.minutes} menit · ≥${w.target} kata</span></div>
+              <h3 style="margin:4px 0 0">${esc(w.title)}</h3>
+              <p>${esc(w.professor.slice(0, 120))}…</p>
+              <div class="row"><button class="btn" data-act="wopen:${w.id}">${draft ? 'Lanjutkan draf' : 'Mulai menulis'}</button>
+                ${draft ? `<span class="muted small">${wordCount(draft)} kata tersimpan</span>` : ''}</div>
+            </div>`;
+          }).join('')}
+        </div>` };
+    }
+    const w = D.writing.find((x) => x.id === W.id);
+    const draft = store.get('draft:' + w.id, '');
+    const checks = ['Pendapat/posisi dinyatakan dengan jelas di awal', 'Setiap alasan didukung contoh atau penjelasan spesifik', 'Memakai kata transisi (However, For instance, Moreover…)', 'Kalimat bervariasi (tidak semuanya kalimat pendek)', 'Sudah cek grammar: subject-verb agreement, tenses, artikel', `Mencapai minimal ${w.target} kata`];
+    return { html: `
+      <div class="row" style="margin-bottom:14px"><button class="btn ghost sm" data-act="wback">← Semua prompt</button></div>
+      <div class="write-grid">
+        <div class="card">
+          <div class="eyebrow">${esc(w.kind)}</div><h2>${esc(w.title)}</h2>
+          <div class="prof-post">${w.students.length ? '<div class="small muted" style="font-weight:700">Professor</div>' : ''}${esc(w.professor)}</div>
+          ${w.students.map((s) => `<div class="student-post"><b>${esc(s.name)}</b><br>${esc(s.text)}</div>`).join('')}
+          <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Kerangka jawaban</summary><ol class="tips" style="margin-top:8px">${w.outline.map((o) => `<li>${esc(o)}</li>`).join('')}</ol></details>
+          <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Frasa yang berguna</summary><ul class="tips" style="margin-top:8px">${D.phrases.map((p) => `<li><i>${esc(p)}</i></li>`).join('')}</ul></details>
+        </div>
+        <div>
+          <div class="row" style="margin-bottom:10px">
+            <span class="timer" id="wtimer">⏱ ${fmtTime(W.left)}</span>
+            <button class="btn sm" id="wtoggle" data-act="wtoggle">${W.running ? 'Jeda' : 'Mulai timer'}</button>
+            <button class="btn ghost sm" data-act="wreset">Reset timer</button>
+            <span class="spacer"></span>
+            <span class="pill" id="wcount">${wordCount(draft)} / ${w.target} kata</span>
+          </div>
+          <textarea class="editor" id="editor" data-input="draft" placeholder="Mulai menulis di sini…" spellcheck="false">${esc(draft)}</textarea>
+          <p class="muted small" style="margin:6px 0 14px">Spell-check dimatikan, seperti saat ujian. Draf tersimpan otomatis di browser ini.</p>
+          <div class="card flat">
+            <h3>Checklist penilaian mandiri</h3>
+            <div class="checklist">${checks.map((c, k) => `<label><input type="checkbox" data-change="wcheck:${k}" ${W.checks[k] ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+            <div class="row" style="margin-top:12px"><button class="btn" data-act="wfinish">Selesai & simpan ke riwayat</button>
+              <button class="btn ghost" data-act="wclear">${W.confirmClear ? 'Yakin hapus? Klik lagi' : 'Hapus draf'}</button></div>
+            <p id="wmsg" class="small" style="margin:10px 0 0"></p>
+          </div>
+        </div>
+      </div>` };
+  }
+
+  /* ───────── View: Progress ───────── */
+  function viewProgress() {
+    const all = store.get('history', []);
+    const h = all.filter((e) => e.section !== 'writing');
+    const secs = ['listening', 'structure', 'reading', 'vocab'];
+    const rows = secs.map((s) => {
+      const e = h.filter((x) => x.section === s);
+      if (!e.length) return `<tr><td>${SECTION_LABEL[s]}</td><td>0</td><td>–</td><td>–</td><td>–</td></tr>`;
+      const ps = e.map((x) => pct(x.correct, x.total));
+      const last = ps[ps.length - 1];
+      return `<tr><td>${SECTION_LABEL[s]}</td><td>${e.length}</td><td>${Math.round(ps.reduce((a, b) => a + b, 0) / ps.length)}%</td><td>${Math.max(...ps)}%</td><td>${last}%</td></tr>`;
+    }).join('');
+    // Estimasi skor total ITP dari sesi terbaru tiap bagian
+    const latest = {};
+    h.forEach((e) => { if (ITP_RANGE[e.section]) latest[e.section] = e; });
+    const have = Object.keys(ITP_RANGE).filter((s) => latest[s]);
+    const parts = have.map((s) => [s, itpEstimate(s, pct(latest[s].correct, latest[s].total))]);
+    const total = have.length === 3 ? Math.round(parts.reduce((a, [, v]) => a + v, 0) * 10 / 3) : null;
+    const last12 = h.slice(-12);
+    const writings = all.filter((e) => e.section === 'writing');
+
+    return { html: `
+      <div class="page-head"><div class="eyebrow">Progres</div><h1>Progres belajar</h1>
+        <p>Semua data disimpan di browser ini (localStorage). Tidak ada yang dikirim ke server.</p></div>
+      <div class="grid cols-4" style="margin-bottom:16px">
+        <div class="card stat"><span class="num">${streak()}🔥</span><span class="lbl">hari berturut-turut</span></div>
+        <div class="card stat"><span class="num">${h.length}</span><span class="lbl">sesi kuis</span></div>
+        <div class="card stat"><span class="num">${writings.length}</span><span class="lbl">tulisan selesai</span></div>
+        <div class="card stat"><span class="num">${mistakes().length}</span><span class="lbl">soal di bank kesalahan</span></div>
+      </div>
+      <div class="grid cols-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Estimasi skor TOEFL ITP</h3>
+          ${total ? `<div class="stat"><span class="num">${total}</span><span class="lbl">dari 310–677</span></div>` : `<p class="muted">Selesaikan minimal satu sesi Listening, Structure, dan Reading untuk melihat estimasi total.</p>`}
+          <div class="row" style="margin-top:10px">${parts.map(([s, v]) => `<span class="pill accent">${SECTION_LABEL[s]}: ${v}</span>`).join('')}</div>
+          <p class="muted small" style="margin:12px 0 0">Perkiraan kasar dari persentase benar di sesi terakhir tiap bagian. Bank soal di sini jauh lebih kecil dari ujian asli, jadi pakai ini sebagai gambaran tren, bukan prediksi pasti.</p>
+        </div>
+        <div class="card">
+          <h3>12 sesi terakhir</h3>
+          ${last12.length ? `<div class="bars">${last12.map((e) => { const p = pct(e.correct, e.total); return `<div class="bar" style="height:${Math.max(p, 2)}%" title="${esc(e.title)}: ${p}%"><span>${p}</span></div>`; }).join('')}</div>
+            <div class="bar-labels">${last12.map((e) => `<span>${SECTION_LABEL[e.section].slice(0, 3)}</span>`).join('')}</div>` : '<p class="empty">Belum ada sesi.</p>'}
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Per bagian</h3>
+        <div class="table-wrap"><table class="table"><tr><th>Bagian</th><th>Sesi</th><th>Rata-rata</th><th>Terbaik</th><th>Terakhir</th></tr>${rows}</table></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Riwayat</h3>
+        ${all.length ? `<div class="table-wrap"><table class="table"><tr><th>Waktu</th><th>Bagian</th><th>Sesi</th><th>Mode</th><th>Hasil</th></tr>
+          ${all.slice(-25).reverse().map((e) => `<tr><td>${fmtDate(e.date)}</td><td>${SECTION_LABEL[e.section] || e.section}</td><td>${esc(e.title)}</td>
+            <td>${e.section === 'writing' ? '–' : e.mode === 'sim' ? 'Simulasi' : 'Latihan'}</td>
+            <td>${e.section === 'writing' ? `${e.words} kata` : `${e.correct}/${e.total} (${pct(e.correct, e.total)}%)`}</td></tr>`).join('')}
+        </table></div>` : '<p class="empty">Belum ada riwayat. Yuk mulai latihan pertama!</p>'}
+      </div>
+      <div class="row">
+        ${mistakes().length ? `<button class="btn" data-act="review-mistakes">Ulang soal yang salah (${mistakes().length})</button>` : ''}
+        <button class="btn ghost" data-act="export">Unduh data (JSON)</button>
+        <button class="btn ghost" data-act="reset">${resetConfirm ? 'Yakin? Semua progres akan dihapus. Klik lagi' : 'Reset progres'}</button>
+      </div>` };
+  }
+  let resetConfirm = false;
+
+  /* ───────── Session starters ───────── */
+  function startStructure(type, mode) {
+    let items;
+    if (type === 'completion') items = D.structure.map((q) => POOL[q.id]);
+    else if (type === 'error') items = D.written.map((q) => POOL[q.id]);
+    else items = [...D.structure, ...D.written].map((q) => POOL[q.id]);
+    items = shuffle(items);
+    if (mode === 'sim') items = items.slice(0, 25);
+    const title = mode === 'sim' ? 'Simulasi Structure' : { completion: 'Sentence Completion', error: 'Error Identification', mixed: 'Latihan campuran' }[type];
+    startSession({ section: 'structure', mode, title, items, secPerQ: 37.5 });
+  }
+  function startReading(pid, mode) {
+    const ps = pid ? [findPassage(pid)] : D.reading;
+    const items = ps.flatMap((p) => p.questions.map((q) => POOL[q.id]));
+    startSession({ section: 'reading', mode, title: pid ? ps[0].title : 'Simulasi Reading', items, secPerQ: 66 });
+  }
+  function startListening(aid, mode) {
+    const as = aid ? [findAudio(aid)] : D.listening;
+    const items = as.flatMap((a) => a.questions.map((q) => POOL[q.id]));
+    startSession({ section: 'listening', mode, title: aid ? as[0].title : 'Simulasi Listening', items });
+  }
+  function startReview() {
+    const order = { structure: 0, listening: 1, reading: 2 };
+    const ids = mistakes();
+    if (!ids.length) return;
+    const items = ids.map((id) => POOL[id]).sort((a, b) => order[a.section] - order[b.section] || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
+    startSession({ section: 'review', mode: 'practice', title: `Bank kesalahan (${items.length} soal)`, items, back: '#/' });
+  }
+
+  /* ───────── Events ───────── */
+  app.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    const [act, arg] = el.dataset.act.split(':');
+    switch (act) {
+      case 'start-structure': return startStructure(arg, 'practice');
+      case 'sim-structure': return startStructure('mixed', 'sim');
+      case 'start-reading': return startReading(arg, 'practice');
+      case 'sim-reading': return startReading(null, 'sim');
+      case 'start-listening': return startListening(arg, 'practice');
+      case 'sim-listening': return startListening(null, 'sim');
+      case 'review-mistakes': return startReview();
+
+      case 'choose': return S && choose(+arg);
+      case 'next': return S && move(1);
+      case 'prev': return S && move(-1);
+      case 'skip': if (!S) return; S.revealed[S.idx] = true; markMistake(S.items[S.idx].id, false); return render(true);
+      case 'goto': if (!S) return; S.idx = +arg; return render(true);
+      case 'submit': {
+        if (!S) return;
+        const un = S.answers.filter((a) => a === null).length;
+        if (S.mode === 'sim' && un && !S.confirmSubmit) { S.confirmSubmit = true; render(true); document.querySelector('.palette')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+        return finish();
+      }
+      case 'exit': {
+        if (!S) return;
+        if (!S.confirmExit && S.answers.some((a) => a !== null)) { S.confirmExit = true; return render(true); }
+        const back = S.back; stopTimers(); S = null; return go(back);
+      }
+      case 'play': {
+        if (!S) return;
+        if (TTS.playing && TTS.currentId === arg) { TTS.stop(); return updatePlayer(); }
+        if (S.mode === 'sim' && (S.plays[arg] || 0) >= 1) return;
+        S.plays[arg] = (S.plays[arg] || 0) + 1;
+        TTS.play(arg, findAudio(arg).script, store.get('rate', 0.95), updatePlayer);
+        return;
+      }
+      case 'retry': { const cfg = S.cfg; return cfg.section === 'vocab' ? vocabQuiz(/belum/.test(cfg.title)) : startSession(cfg); }
+
+      case 'vtab': V.tab = arg; return render();
+      case 'flip': V.flipped = !V.flipped; return render();
+      case 'vnext': V.i = (V.i + 1) % vocabDeck().length; V.flipped = false; return render();
+      case 'vprev': { const n = vocabDeck().length; V.i = (V.i - 1 + n) % n; V.flipped = false; return render(); }
+      case 'vknown': case 'vunknown': {
+        const deck = vocabDeck(); const v = deck[V.i]; if (!v) return;
+        const k = knownWords(); act === 'vknown' ? k.add(v.w) : k.delete(v.w); store.set('known', [...k]);
+        V.flipped = false;
+        if (!(V.onlyUnknown && act === 'vknown')) V.i = (V.i + 1) % deck.length; // kartu yang dihafal hilang dari dek terfilter
+        addDay();
+        return render();
+      }
+      case 'vsay': { const v = vocabDeck()[V.i]; if (v) TTS.say(v.w + '. ' + v.ex); return; }
+      case 'vfilter': V.onlyUnknown = false; return render();
+      case 'vquiz': return vocabQuiz(arg === 'unknown');
+
+      case 'wopen': {
+        W.id = arg; W.checks = {}; W.confirmClear = false;
+        pauseWriteTimer(); W.left = D.writing.find((x) => x.id === arg).minutes * 60;
+        render(); return window.scrollTo(0, 0);
+      }
+      case 'wback': pauseWriteTimer(); W.id = null; return render();
+      case 'wtoggle': {
+        if (W.running) { pauseWriteTimer(); return updateWriteTimer(); }
+        if (W.left <= 0) return;
+        W.running = true;
+        W.timer = setInterval(() => {
+          W.left--; updateWriteTimer();
+          if (W.left <= 0) { pauseWriteTimer(); updateWriteTimer(); const m = document.getElementById('wmsg'); if (m) m.innerHTML = '<b>Waktu habis!</b> Selesaikan kalimat terakhirmu, lalu cek checklist.'; }
+        }, 1000);
+        document.getElementById('editor')?.focus();
+        return updateWriteTimer();
+      }
+      case 'wreset': pauseWriteTimer(); W.left = D.writing.find((x) => x.id === W.id).minutes * 60; return updateWriteTimer();
+      case 'wclear': {
+        if (!W.confirmClear) { W.confirmClear = true; return render(); }
+        store.set('draft:' + W.id, ''); W.confirmClear = false; return render();
+      }
+      case 'wfinish': {
+        const w = D.writing.find((x) => x.id === W.id);
+        const text = document.getElementById('editor').value;
+        const words = wordCount(text);
+        const msg = document.getElementById('wmsg');
+        if (words < 20) { msg.innerHTML = '<span class="warn-text">Tulis minimal 20 kata dulu sebelum menyimpan.</span>'; return; }
+        pauseWriteTimer(); updateWriteTimer();
+        const checked = Object.values(W.checks).filter(Boolean).length;
+        addHistory({ section: 'writing', title: w.title, words, checks: checked, date: Date.now() });
+        msg.innerHTML = `✓ Tersimpan: <b>${words} kata</b>, ${checked}/6 poin checklist terpenuhi. ${words < w.target ? `Coba capai ${w.target} kata di latihan berikutnya.` : 'Target kata tercapai!'}`;
+        return;
+      }
+
+      case 'export': {
+        const data = { history: store.get('history', []), known: store.get('known', []), mistakes: store.get('mistakes', []), days: store.get('days', []) };
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        a.download = `toefl-progress-${dayKey()}.json`; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return;
+      }
+      case 'reset': {
+        if (!resetConfirm) { resetConfirm = true; return render(); }
+        Object.keys(localStorage).filter((k) => k.startsWith('toefl:') && k !== 'toefl:theme').forEach((k) => localStorage.removeItem(k));
+        resetConfirm = false; return render();
+      }
+    }
+  });
+  function addDay() { const d = new Set(store.get('days', [])); d.add(dayKey()); store.set('days', [...d]); }
+
+  app.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-change]');
+    if (!el) return;
+    const [act, arg] = el.dataset.change.split(':');
+    if (act === 'rate') store.set('rate', parseFloat(el.value));
+    if (act === 'only-wrong' && S) { S.onlyWrong = el.checked; render(); }
+    if (act === 'vfilter') { V.onlyUnknown = el.checked; V.i = 0; V.flipped = false; render(); }
+    if (act === 'wcheck') W.checks[arg] = el.checked;
+  });
+
+  app.addEventListener('input', (e) => {
+    if (e.target.dataset.input !== 'draft' || !W.id) return;
+    const text = e.target.value;
+    store.set('draft:' + W.id, text);
+    const w = D.writing.find((x) => x.id === W.id);
+    const c = document.getElementById('wcount');
+    if (c) { c.textContent = `${wordCount(text)} / ${w.target} kata`; c.className = 'pill ' + (wordCount(text) >= w.target ? 'ok' : ''); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'input' || tag === 'select') return;
+    const r = currentRoute();
+    if (r === 'quiz' && S && !S.done) {
+      const k = e.key.toLowerCase();
+      const map = { a: 0, b: 1, c: 2, d: 3, 1: 0, 2: 1, 3: 2, 4: 3 };
+      if (k in map && map[k] < S.items[S.idx].options.length) { e.preventDefault(); return choose(map[k]); }
+      if (k === 'enter' && tag !== 'button') {
+        e.preventDefault();
+        if (S.mode === 'sim') return move(1);
+        if (S.revealed[S.idx]) return S.idx === S.items.length - 1 ? finish() : move(1);
+      }
+      if (S.mode === 'sim' && k === 'arrowright') return move(1);
+      if (S.mode === 'sim' && k === 'arrowleft') return move(-1);
+    }
+    if (r === 'vocab' && V.tab === 'cards' && vocabDeck().length) {
+      const click = (act) => app.querySelector(`[data-act="${act}"]`)?.click();
+      if (e.key === ' ') { e.preventDefault(); click('flip'); }
+      else if (e.key === 'ArrowRight') click('vnext');
+      else if (e.key === 'ArrowLeft') click('vprev');
+      else if (e.key.toLowerCase() === 'k') click('vknown');
+      else if (e.key.toLowerCase() === 'u') click('vunknown');
+    }
+  });
+
+  document.getElementById('themeToggle').addEventListener('click', () => {
+    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    store.set('theme', t);
+  });
+
+  render();
+})();
