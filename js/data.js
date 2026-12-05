@@ -67,7 +67,52 @@ window.TOEFL_DATA = {
       explain: "Setelah 'It is essential/important/necessary that', dipakai subjunctive: verb bentuk dasar → have." },
     { id: "s20", q: "The population of Tokyo is larger than _____ of any other city in Japan.",
       options: ["it", "that", "those", "this"], answer: 1,
-      explain: "Membandingkan populasi dengan populasi (tunggal) → 'that of'. 'Those of' dipakai untuk benda jamak." }
+      explain: "Membandingkan populasi dengan populasi (tunggal) → 'that of'. 'Those of' dipakai untuk benda jamak." },
+    { id: "s21", q: "The Pacific Ocean is, on average, _____ than the Atlantic Ocean.",
+      options: ["deeper", "more deep", "deepest", "the deeper"], answer: 0,
+      explain: "Ada 'than', jadi butuh comparative. 'Deep' kata pendek → deeper, bukan 'more deep'." },
+    { id: "s22", q: "Scarcely had the meeting begun _____ the fire alarm rang.",
+      options: ["when", "than", "then", "that"], answer: 0,
+      explain: "Pasangan tetap: 'Scarcely/Hardly ... when'. (Bandingkan: 'No sooner ... than'.) Perhatikan juga inversi 'had the meeting begun'." },
+    { id: "s23", q: "Thomas Edison, _____ more than 1,000 patents, is one of history's best-known inventors.",
+      options: ["who held", "he held", "holding that", "held by"], answer: 0,
+      explain: "Klausa relatif 'who held ...' menjelaskan Edison tanpa menambah verb utama. 'He held' membuat dua klausa tanpa penghubung." },
+    { id: "s24", q: "Many people find _____ to concentrate in a noisy room.",
+      options: ["it difficult", "difficult", "difficulty", "it difficulty"], answer: 0,
+      explain: "Pola 'find + it + adjective + to V': 'it' adalah objek antisipatif untuk 'to concentrate'." },
+    { id: "s25", q: "The committee will not make a decision until all the evidence _____.",
+      options: ["has been reviewed", "will be reviewed", "reviews", "will review"], answer: 0,
+      explain: "Dalam klausa waktu (until, when, after) tentang masa depan, TIDAK memakai 'will'. Bukti adalah penerima aksi → pasif: has been reviewed." },
+    { id: "s26", q: "Platypuses are among the few mammals _____ lay eggs.",
+      options: ["that", "they", "what", "whose"], answer: 0,
+      explain: "Relative pronoun sebagai subjek dari 'lay', merujuk ke 'mammals' → that (atau which)." },
+    { id: "s27", q: "_____ the heavy traffic, we arrived at the airport on time.",
+      options: ["Despite", "Although", "Even", "However"], answer: 0,
+      explain: "'the heavy traffic' adalah frasa benda → preposisi 'Despite'. 'Although' butuh klausa (Although the traffic was heavy)." },
+    { id: "s28", q: "The longer the meat is cooked, _____ it becomes.",
+      options: ["the tougher", "tougher", "the more tough", "it is tougher"], answer: 0,
+      explain: "Double comparative: The longer ..., the tougher .... 'Tough' kata pendek → tougher." },
+    { id: "s29", q: "Hardly anyone in the class _____ the answer to the final question.",
+      options: ["knew", "didn't know", "not knew", "known"], answer: 0,
+      explain: "'Hardly' sudah bermakna negatif. Menambah 'didn't' membuat double negative yang salah." },
+    { id: "s30", q: "The ancient city of Petra is famous for buildings _____ directly into rock cliffs.",
+      options: ["carved", "carving", "were carved", "that carved"], answer: 0,
+      explain: "Reduced relative clause pasif: buildings (that were) carved. Bangunan diukir, bukan mengukir." },
+    { id: "s31", q: "Mercury is the planet _____ to the Sun.",
+      options: ["closest", "the closest", "closer", "most close"], answer: 0,
+      explain: "'the planet closest to the Sun': 'the' sudah ada di depan 'planet', jadi superlative di belakangnya tanpa 'the' lagi." },
+    { id: "s32", q: "Each of the paintings _____ insured for over a million dollars.",
+      options: ["is", "are", "were", "have been"], answer: 0,
+      explain: "Subjeknya 'Each' (tunggal), bukan 'paintings' → is." },
+    { id: "s33", q: "Not only _____ the exam, but she also received the highest score.",
+      options: ["did she pass", "she passed", "she did pass", "passed she"], answer: 0,
+      explain: "'Not only' di awal kalimat memicu inversi dengan auxiliary: did she pass." },
+    { id: "s34", q: "The doctor advised him _____ less sugar.",
+      options: ["to eat", "eating", "eat", "that eat"], answer: 0,
+      explain: "Pola 'advise + someone + to V' → advised him to eat." },
+    { id: "s35", q: "Owls can hunt at night because of _____.",
+      options: ["their excellent hearing and vision", "they hear and see excellently", "hearing excellently", "excellent their hearing"], answer: 0,
+      explain: "'because of' adalah preposisi → butuh frasa benda. 'they hear and see ...' adalah klausa (cocok untuk 'because', bukan 'because of')." }
   ],
 
   /* ───────────── STRUCTURE: Written Expression (Error Identification) ───────────── */
@@ -101,7 +146,27 @@ window.TOEFL_DATA = {
     { id: "w14", parts: ["The ", ["A", "teacher"], " asked the students ", ["B", "to be quiet"], " and ", ["C", "listening"], " ", ["D", "carefully"], "."], answer: 2,
       explain: "Parallel: asked the students to be quiet and (to) listen carefully. 'listening' harus 'listen'." },
     { id: "w15", parts: ["Although ", ["A", "it was"], " raining, ", ["B", "but"], " the children ", ["C", "played"], " ", ["D", "outside"], "."], answer: 1,
-      explain: "'Although' dan 'but' tidak dipakai bersamaan dalam satu kalimat. Hapus 'but'." }
+      explain: "'Although' dan 'but' tidak dipakai bersamaan dalam satu kalimat. Hapus 'but'." },
+    { id: "w16", parts: ["The ", ["A", "number"], " of students ", ["B", "who"], " ", ["C", "applies"], " for scholarships ", ["D", "has increased"], " this year."], answer: 2,
+      explain: "'who' merujuk ke 'students' (jamak) → apply. Catatan: 'The number of ... has' memang benar (tunggal)." },
+    { id: "w17", parts: ["Dolphins ", ["A", "are known"], " ", ["B", "for"], " their intelligence ", ["C", "and"], " their ability to ", ["D", "communicating"], "."], answer: 3,
+      explain: "'ability to' diikuti verb bentuk dasar: ability to communicate." },
+    { id: "w18", parts: [["A", "Most"], " of the ", ["B", "furnitures"], " in the office ", ["C", "was purchased"], " ", ["D", "last year"], "."], answer: 1,
+      explain: "'Furniture' adalah uncountable noun, tidak diberi -s. (Karena itu verb tunggal 'was' sudah benar.)" },
+    { id: "w19", parts: [["A", "Him"], " and his sister ", ["B", "visited"], " their grandparents ", ["C", "during"], " ", ["D", "the summer"], "."], answer: 0,
+      explain: "Posisi subjek butuh subject pronoun: He and his sister, bukan 'Him'." },
+    { id: "w20", parts: ["The professor ", ["A", "explained"], " the theory ", ["B", "clear"], ", ", ["C", "so"], " the students ", ["D", "understood"], " it easily."], answer: 1,
+      explain: "Menjelaskan cara (bagaimana menjelaskan) → adverb: clearly." },
+    { id: "w21", parts: ["Venus is ", ["A", "the hottest"], " planet in the solar system, ", ["B", "even though"], " it is ", ["C", "not"], " the ", ["D", "most closest"], " to the Sun."], answer: 3,
+      explain: "Double superlative salah: cukup 'the closest', tanpa 'most'." },
+    { id: "w22", parts: ["The bridge, ", ["A", "which was built"], " ", ["B", "in 1932"], ", ", ["C", "are still"], " ", ["D", "used"], " by thousands of drivers each day."], answer: 2,
+      explain: "Subjeknya 'The bridge' (tunggal); klausa di antara koma tidak mengubahnya → is still used." },
+    { id: "w23", parts: [["A", "Because of"], " the storm was so strong, the flight ", ["B", "was delayed"], " ", ["C", "for"], " ", ["D", "three hours"], "."], answer: 0,
+      explain: "Yang mengikuti adalah klausa (the storm was so strong) → butuh konjungsi 'Because', bukan preposisi 'Because of'." },
+    { id: "w24", parts: ["Neither the students ", ["A", "or"], " the teacher ", ["B", "knew"], " ", ["C", "where"], " the meeting ", ["D", "would be held"], "."], answer: 0,
+      explain: "Pasangan tetap: neither ... nor (bukan 'or'). Either ... or." },
+    { id: "w25", parts: ["She has ", ["A", "already"], " ", ["B", "wrote"], " three novels, ", ["C", "and"], " she is working ", ["D", "on"], " her fourth."], answer: 1,
+      explain: "Present perfect = has + past participle: has written, bukan 'has wrote'." }
   ],
 
   /* ───────────── READING ───────────── */
@@ -200,6 +265,168 @@ window.TOEFL_DATA = {
           para: 4,
           options: ["Restricting car use in city centers", "Coating roofs with reflective materials", "Planting trees along streets", "Using lighter-colored or porous pavement"], answer: 0,
           explain: "Paragraf 4 menyebut cool roofs, pohon di jalan, dan perkerasan berwarna terang/berpori. Pembatasan mobil tidak disebut." }
+      ]
+    },
+    {
+      id: "r4",
+      title: "The Dust Bowl",
+      topic: "Sejarah",
+      paras: [
+        "In the 1930s, a series of severe dust storms swept across the southern Great Plains of the United States, a region that came to be known as the Dust Bowl. The storms were so intense that they sometimes darkened the sky for days and carried soil as far as the Atlantic coast.",
+        "The disaster had both natural and human causes. During the 1910s and 1920s, high wheat prices and new machinery such as gasoline-powered tractors encouraged farmers to plow millions of acres of native grassland. The deep roots of these prairie grasses had held the soil in place and retained moisture for thousands of years. When a long drought began in the early 1930s, the exposed topsoil dried out, and strong winds lifted it into enormous clouds of dust.",
+        "The effects on residents were severe. Dust filled homes, buried fences, and ruined crops. Many people developed respiratory illnesses. Faced with failing farms and the economic hardship of the Great Depression, hundreds of thousands of people left the region, many of them heading west to California in search of work.",
+        "The crisis led to lasting changes in farming practices. In 1935, the federal government created the Soil Conservation Service, which taught farmers techniques such as contour plowing, crop rotation, and planting rows of trees to break the wind. Although droughts have returned to the Plains since then, these methods have helped prevent a disaster on the same scale."
+      ],
+      questions: [
+        { id: "r4q1", q: "What is the passage mainly about?",
+          options: ["The causes, effects, and lessons of the Dust Bowl", "The history of wheat farming in the United States", "How gasoline-powered tractors were invented", "Why people moved to California in the 1930s"], answer: 0,
+          explain: "Passage membahas penyebab (par. 2), dampak (par. 3), dan perubahan praktik pertanian (par. 4). Opsi lain hanya detail kecil." },
+        { id: "r4q2", q: "The word “retained” in paragraph 2 is closest in meaning to",
+          para: 2, word: "retained",
+          options: ["kept", "released", "measured", "replaced"], answer: 0,
+          explain: "Akar rumput 'held the soil in place and retained moisture' = menahan/menyimpan kelembapan. Retain = keep." },
+        { id: "r4q3", q: "According to paragraph 2, why did the topsoil blow away?",
+          para: 2,
+          options: ["The grasses that had held it were removed, and a drought dried it out", "Tractors broke the soil into dust", "Floods washed away the plant roots", "Farmers burned their fields after the harvest"], answer: 0,
+          explain: "Rumput asli dibajak (akarnya hilang), lalu kekeringan membuat tanah kering sehingga mudah terbawa angin. Dua sebab: manusia + alam." },
+        { id: "r4q4", q: "Why does the author mention the Great Depression in paragraph 3?",
+          para: 3, word: "Great Depression",
+          options: ["To show that economic hardship added to the reasons people left", "To explain what caused the dust storms", "To compare the Dust Bowl with another disaster", "To argue that the government acted too slowly"], answer: 0,
+          explain: "'Faced with failing farms and the economic hardship of the Great Depression' menunjukkan krisis ekonomi memperparah alasan warga pindah." },
+        { id: "r4q5", q: "All of the following techniques are mentioned in paragraph 4 EXCEPT",
+          para: 4,
+          options: ["irrigating fields with groundwater", "contour plowing", "crop rotation", "planting rows of trees"], answer: 0,
+          explain: "Paragraf 4 menyebut contour plowing, crop rotation, dan barisan pohon penahan angin. Irigasi air tanah tidak disebut." }
+      ]
+    },
+    {
+      id: "r5",
+      title: "Coral Bleaching",
+      topic: "Biologi Laut",
+      paras: [
+        "Coral reefs cover less than one percent of the ocean floor, yet they support roughly a quarter of all marine species. Although corals may look like rocks or plants, they are actually colonies of tiny animals called polyps.",
+        "Most reef-building corals depend on a close partnership with microscopic algae that live inside their tissues. Through photosynthesis, the algae produce sugars that supply much of the coral's energy. The algae also give corals their vivid colors. In exchange, the coral provides the algae with shelter and with compounds they need for photosynthesis.",
+        "This partnership is sensitive to temperature. When ocean water becomes unusually warm for several weeks, the algae's photosynthesis can produce harmful substances, and the coral expels the algae. Without them, the coral's tissue becomes nearly transparent, revealing the white limestone skeleton underneath. This process is known as coral bleaching.",
+        "A bleached coral is not dead, but it is under serious stress. If temperatures return to normal fairly quickly, the algae can recolonize the coral and it may recover. If the heat lasts too long, however, the coral may starve or become vulnerable to disease. Scientists are concerned because marine heat waves have become more frequent, giving reefs less time to recover between events."
+      ],
+      questions: [
+        { id: "r5q1", q: "According to paragraph 1, what are corals?",
+          para: 1,
+          options: ["Colonies of tiny animals", "A type of underwater plant", "Rocks formed by volcanic activity", "Large single-celled organisms"], answer: 0,
+          explain: "'they are actually colonies of tiny animals called polyps.' Kata 'Although ... may look like rocks or plants' adalah pengecoh." },
+        { id: "r5q2", q: "The word “vivid” in paragraph 2 is closest in meaning to",
+          para: 2, word: "vivid",
+          options: ["bright", "pale", "unusual", "changing"], answer: 0,
+          explain: "Vivid colors = warna cerah/mencolok = bright." },
+        { id: "r5q3", q: "According to paragraph 2, what does the coral provide for the algae?",
+          para: 2,
+          options: ["Shelter and compounds needed for photosynthesis", "Sugars and energy", "Bright colors", "Protection from warm water"], answer: 0,
+          explain: "'the coral provides the algae with shelter and with compounds they need for photosynthesis.' Gula justru diberikan alga ke koral." },
+        { id: "r5q4", q: "According to paragraph 3, why does a bleached coral look white?",
+          para: 3,
+          options: ["Its nearly transparent tissue reveals the skeleton underneath", "The algae turn white when the water is warm", "Its skeleton absorbs harmful substances", "Sand covers its surface"], answer: 0,
+          explain: "Tanpa alga, jaringan koral hampir transparan sehingga kerangka kapur putih di bawahnya terlihat." },
+        { id: "r5q5", q: "What can be inferred from paragraph 4 about bleached corals?",
+          para: 4,
+          options: ["They can survive if conditions improve quickly enough", "They always die within a few days", "They recover faster when heat waves are frequent", "They no longer need algae once they recover"], answer: 0,
+          explain: "'A bleached coral is not dead ... If temperatures return to normal fairly quickly ... it may recover.' Jadi bisa selamat jika kondisi cepat membaik." }
+      ]
+    },
+    {
+      id: "r6",
+      title: "The Printing Revolution",
+      topic: "Sejarah",
+      paras: [
+        "Few inventions have influenced human history as much as the printing press. Before the mid-1400s, books in Europe were copied by hand, usually by monks or professional scribes. A single book could take months to complete, so books were rare and expensive.",
+        "Around 1440, Johannes Gutenberg, a goldsmith from Mainz, Germany, began developing a new printing system. Its key feature was movable metal type: individual letters cast in metal that could be arranged into pages, inked, printed, and then rearranged for new pages. Gutenberg also developed an oil-based ink that stuck to metal type and adapted the screw press, a device already used for pressing grapes and olives.",
+        "Gutenberg was not the first to print with movable type. In China, an artisan named Bi Sheng created movable type from baked clay in the eleventh century, and in Korea, a Buddhist text was printed with metal type in 1377. However, these systems did not spread as rapidly, partly because written Chinese uses thousands of characters, while European alphabets need only a few dozen letters.",
+        "The impact of Gutenberg's press was dramatic. Within fifty years, printing shops had spread to more than two hundred European cities, and millions of books had been produced. As books became cheaper, literacy increased, and new ideas in science, religion, and politics could circulate faster than ever before."
+      ],
+      questions: [
+        { id: "r6q1", q: "According to paragraph 1, why were books rare before the mid-1400s?",
+          para: 1,
+          options: ["Each copy had to be made slowly by hand", "Paper had not yet been invented", "Few people were allowed to own books", "Monks refused to copy books"], answer: 0,
+          explain: "Buku disalin tangan dan satu buku bisa butuh berbulan-bulan, sehingga langka dan mahal." },
+        { id: "r6q2", q: "The word “adapted” in paragraph 2 is closest in meaning to",
+          para: 2, word: "adapted",
+          options: ["modified", "purchased", "invented", "rejected"], answer: 0,
+          explain: "Mesin press ulir sudah ada (untuk anggur dan zaitun); Gutenberg menyesuaikannya. Adapt = modify." },
+        { id: "r6q3", q: "Why does the author mention Bi Sheng in paragraph 3?",
+          para: 3, word: "Bi Sheng",
+          options: ["To show that movable type existed before Gutenberg", "To argue that Chinese printing was superior", "To explain how Gutenberg learned to print", "To describe the first metal type"], answer: 0,
+          explain: "Kalimat topik paragraf 3: 'Gutenberg was not the first to print with movable type.' Bi Sheng adalah contoh pendukungnya." },
+        { id: "r6q4", q: "According to paragraph 3, why did early Asian movable type spread less rapidly?",
+          para: 3,
+          options: ["Written Chinese requires thousands of characters", "Clay type broke too easily", "Governments banned printing", "Metal was too expensive in Asia"], answer: 0,
+          explain: "'partly because written Chinese uses thousands of characters, while European alphabets need only a few dozen letters.'" },
+        { id: "r6q5", q: "Which of the following can be inferred from paragraph 4?",
+          para: 4,
+          options: ["The printing press helped new ideas reach more people", "Most Europeans could read before 1450", "Printing shops were limited to Germany", "Books became more expensive after 1500"], answer: 0,
+          explain: "Buku makin murah → literasi naik → ide 'could circulate faster than ever before'. Opsi lain bertentangan dengan teks." }
+      ]
+    },
+    {
+      id: "r7",
+      title: "Sleep and Memory",
+      topic: "Psikologi",
+      paras: [
+        "For a long time, sleep was thought of as a passive state in which the brain simply rested. Research over the past several decades has shown that this view is wrong. During sleep, the brain remains highly active, and one of its most important tasks appears to be strengthening memories formed during the day.",
+        "This process is called memory consolidation. When we learn something new, the information is first stored in a fragile form, relying heavily on a brain structure called the hippocampus. During deep, slow-wave sleep, the hippocampus appears to replay recent experiences, and this replay helps transfer the information to the cortex, where it can be stored more permanently.",
+        "Evidence for this comes from experiments with both animals and humans. In one well-known type of study, rats learned to run through a maze. Recordings of neurons in the hippocampus showed that patterns of activity that occurred while the rats ran the maze were repeated while they slept. In human studies, people who sleep after learning a list of words or a new skill usually perform better on later tests than people who stay awake for the same amount of time.",
+        "These findings have practical implications for students. Staying up all night before an exam may provide extra study time, but it also deprives the brain of the sleep it needs to consolidate what has been learned. In many cases, a good night's sleep may be more valuable than a few additional hours of review."
+      ],
+      questions: [
+        { id: "r7q1", q: "What is the main idea of the passage?",
+          options: ["Sleep plays an active role in strengthening memories", "Rats are useful for studying the brain", "The hippocampus is the largest part of the brain", "Students should study only in the morning"], answer: 0,
+          explain: "Ide utama ada di akhir paragraf 1 dan dikembangkan di seluruh passage: tidur membantu memperkuat ingatan." },
+        { id: "r7q2", q: "The word “fragile” in paragraph 2 is closest in meaning to",
+          para: 2, word: "fragile",
+          options: ["easily damaged", "very detailed", "well organized", "permanent"], answer: 0,
+          explain: "Informasi baru disimpan dalam bentuk 'fragile' lalu dipindah ke tempat yang lebih 'permanent'. Kontrasnya menunjukkan fragile = mudah rusak." },
+        { id: "r7q3", q: "According to paragraph 2, what happens during slow-wave sleep?",
+          para: 2,
+          options: ["The hippocampus replays recent experiences", "The cortex deletes old memories", "The brain stops all activity", "New information is first learned"], answer: 0,
+          explain: "'During deep, slow-wave sleep, the hippocampus appears to replay recent experiences.'" },
+        { id: "r7q4", q: "Why does the author describe the experiment with rats in paragraph 3?",
+          para: 3, word: "rats",
+          options: ["To provide evidence that the brain replays experiences during sleep", "To show that rats sleep more than humans", "To explain how mazes are designed", "To argue that animal research is unreliable"], answer: 0,
+          explain: "Pola aktivitas saat di labirin terulang saat tidur, bukti langsung untuk 'replay' yang dijelaskan di paragraf 2." },
+        { id: "r7q5", q: "Which of the following would the author most likely recommend to a student the night before an exam?",
+          options: ["Getting a full night of sleep", "Studying all night without a break", "Reviewing new material immediately after waking", "Avoiding sleep to keep memories fresh"], answer: 0,
+          explain: "Paragraf 4: 'a good night's sleep may be more valuable than a few additional hours of review.'" }
+      ]
+    },
+    {
+      id: "r8",
+      title: "The Monarch Migration",
+      topic: "Biologi",
+      paras: [
+        "Every autumn, millions of monarch butterflies in eastern North America begin one of the most remarkable journeys in the insect world. Traveling as far as 4,000 kilometers, they fly from Canada and the northern United States to a small area of mountain forests in central Mexico, where they spend the winter clustered together on fir trees.",
+        "What makes this migration especially puzzling is that no individual butterfly makes the round trip. The monarchs that fly south in autumn belong to a special generation that lives for up to eight months, much longer than the few weeks typical of summer generations. In spring, these butterflies begin flying north and lay eggs along the way. It takes several more generations to complete the return journey, so the butterflies that arrive in Mexico the following autumn have never been there before.",
+        "How do monarchs find their way to a place they have never been? Researchers have discovered that the butterflies use the position of the sun as a compass. Because the sun moves across the sky during the day, monarchs must also keep track of time. They do this using an internal biological clock, part of which is located in their antennae.",
+        "Today, the eastern monarch population faces serious threats. Monarch caterpillars feed only on milkweed plants, which have declined in many areas because of herbicide use and land development. Loss of forest in the wintering grounds and extreme weather also pose risks. Conservation groups now encourage people to plant milkweed in gardens to support the butterflies along their migration route."
+      ],
+      questions: [
+        { id: "r8q1", q: "The word “remarkable” in paragraph 1 is closest in meaning to",
+          para: 1, word: "remarkable",
+          options: ["extraordinary", "dangerous", "ordinary", "brief"], answer: 0,
+          explain: "Perjalanan 4.000 km oleh serangga kecil adalah hal luar biasa. Remarkable = extraordinary." },
+        { id: "r8q2", q: "According to paragraph 2, what is unusual about the monarchs that fly south in autumn?",
+          para: 2,
+          options: ["They live much longer than summer generations", "They are larger than other monarchs", "They complete the round trip twice", "They do not need to eat"], answer: 0,
+          explain: "Generasi musim gugur hidup hingga delapan bulan, jauh lebih lama dari generasi musim panas yang hanya beberapa minggu." },
+        { id: "r8q3", q: "According to paragraph 3, why must monarchs keep track of time?",
+          para: 3,
+          options: ["The sun changes position during the day", "They must arrive before the winter begins", "Their antennae stop working at night", "They can fly only in the morning"], answer: 0,
+          explain: "Kompas matahari hanya berguna jika tahu jam berapa, karena 'the sun moves across the sky during the day'." },
+        { id: "r8q4", q: "What can be inferred from paragraph 2 about the butterflies that reach Mexico each autumn?",
+          para: 2,
+          options: ["They find the wintering site without having learned the route", "They follow older butterflies that know the way", "They were born in Mexico", "They have made the journey before"], answer: 0,
+          explain: "Kupu-kupu yang tiba 'have never been there before' dan tidak ada yang melakukan perjalanan pulang-pergi, jadi navigasinya bawaan, bukan dipelajari." },
+        { id: "r8q5", q: "All of the following are mentioned in paragraph 4 as threats to monarchs EXCEPT",
+          para: 4,
+          options: ["competition from other butterfly species", "the decline of milkweed", "loss of forest in wintering areas", "extreme weather"], answer: 0,
+          explain: "Paragraf 4 menyebut berkurangnya milkweed, hilangnya hutan, dan cuaca ekstrem. Persaingan dengan spesies lain tidak disebut." }
       ]
     }
   ],
@@ -311,6 +538,168 @@ window.TOEFL_DATA = {
         { id: "l4q4", q: "Why does the professor say the feeling from cramming is misleading?",
           options: ["It creates a sense of fluency that does not reflect long-term learning", "Cramming takes more total time than spaced study", "Cramming makes students feel tired", "Spaced study is more enjoyable"], answer: 0,
           explain: "Cramming memberi 'a feeling of fluency' (terasa lancar), padahal hasil jangka panjangnya lebih buruk. Soal ini menguji pemahaman maksud pembicara." }
+      ]
+    },
+    {
+      id: "l5",
+      title: "At the Housing Office",
+      type: "Conversation",
+      intro: "Dengarkan percakapan antara seorang mahasiswi dan petugas kantor asrama.",
+      script: [
+        { s: "W", t: "Hi, I'm living in Maple Hall, and I'd like to ask about changing rooms." },
+        { s: "M", t: "Sure. Can I ask what the problem is?" },
+        { s: "W", t: "My roommate and I get along fine, but our schedules are completely different. She has early morning classes, so her alarm goes off at five thirty. I work at the campus library until midnight, so I'm not getting much sleep." },
+        { s: "M", t: "I understand. Unfortunately, room changes aren't allowed during the first three weeks of the semester. We need that time to finish placing new students. After that, you can fill out a request form online." },
+        { s: "W", t: "Is there anything available in a quieter building?" },
+        { s: "M", t: "Actually, Cedar Hall has a few single rooms that usually open up in the middle of the semester. They cost a bit more, about two hundred dollars extra per semester, but you'd have the room to yourself." },
+        { s: "W", t: "That might be worth it. I'll check back after the third week." }
+      ],
+      questions: [
+        { id: "l5q1", q: "Why does the woman go to the housing office?",
+          options: ["To ask about changing rooms", "To complain about her roommate's behavior", "To apply for a job at the library", "To pay her housing fees"], answer: 0,
+          explain: "Kalimat pertama: 'I'd like to ask about changing rooms.'" },
+        { id: "l5q2", q: "What is the main reason the woman wants to move?",
+          options: ["She and her roommate have very different schedules", "She does not get along with her roommate", "Her room is too expensive", "Maple Hall is far from the library"], answer: 0,
+          explain: "'My roommate and I get along fine, but our schedules are completely different.' Hati-hati: masalahnya bukan hubungan mereka." },
+        { id: "l5q3", q: "Why can't the woman change rooms right away?",
+          options: ["Room changes are not allowed during the first three weeks", "There are no empty rooms on campus", "She must get her roommate's permission", "She has not paid the extra fee"], answer: 0,
+          explain: "'room changes aren't allowed during the first three weeks of the semester.'" },
+        { id: "l5q4", q: "What does the man say about the single rooms in Cedar Hall?",
+          options: ["They cost more than a shared room", "They are reserved for graduate students", "They are available immediately", "They are noisier than Maple Hall"], answer: 0,
+          explain: "'They cost a bit more, about two hundred dollars extra per semester.' Kamarnya baru tersedia di pertengahan semester, bukan sekarang." }
+      ]
+    },
+    {
+      id: "l6",
+      title: "A Missed Lab",
+      type: "Conversation",
+      intro: "Dengarkan percakapan antara seorang mahasiswa dan dosen kimianya.",
+      script: [
+        { s: "M", t: "Hi, Dr. Patel. I missed the chemistry lab on Tuesday because I had a fever. Is there any way I can make it up?" },
+        { s: "W", t: "I'm sorry you were sick. Yes, we allow one make-up lab per semester. Did you get a note from the health center?" },
+        { s: "M", t: "I did. I have it right here." },
+        { s: "W", t: "Good. The make-up session is on Friday afternoon at two o'clock in room two ten. You'll do the same experiment, measuring the rate of a reaction at different temperatures. Make sure you read the procedure beforehand, because the teaching assistant won't have time to explain everything." },
+        { s: "M", t: "Friday at two? I have a history class until two thirty." },
+        { s: "W", t: "In that case, you could come to the Thursday evening section instead. It starts at six. Just tell the teaching assistant that I sent you." },
+        { s: "M", t: "Thursday works. Thank you so much." }
+      ],
+      questions: [
+        { id: "l6q1", q: "Why did the student miss the lab?",
+          options: ["He was sick", "He had a history exam", "He forgot the time", "He was working"], answer: 0,
+          explain: "'I missed the chemistry lab on Tuesday because I had a fever.'" },
+        { id: "l6q2", q: "What does the professor ask the student for?",
+          options: ["A note from the health center", "His lab report", "A list of his classes", "Permission from the teaching assistant"], answer: 0,
+          explain: "'Did you get a note from the health center?'" },
+        { id: "l6q3", q: "What does the professor tell the student to do before the make-up lab?",
+          options: ["Read the procedure", "Meet with the teaching assistant", "Buy new lab equipment", "Repeat Tuesday's experiment at home"], answer: 0,
+          explain: "'Make sure you read the procedure beforehand, because the teaching assistant won't have time to explain everything.'" },
+        { id: "l6q4", q: "What will the student probably do?",
+          options: ["Attend the Thursday evening lab section", "Attend the Friday afternoon session", "Skip his history class", "Drop the chemistry course"], answer: 0,
+          explain: "Jadwal Jumat bentrok dengan kelas sejarah; dosen menawarkan Kamis malam dan mahasiswa menjawab 'Thursday works.'" }
+      ]
+    },
+    {
+      id: "l7",
+      title: "The Red Planet",
+      type: "Lecture · Astronomy",
+      intro: "Dengarkan bagian dari kuliah astronomi.",
+      script: [
+        { s: "M", t: "Let's talk about Mars, often called the Red Planet. Why is it red? The short answer is rust. The Martian surface is covered with dust and rocks rich in iron oxide, the same compound that forms when iron rusts here on Earth. Winds spread this fine dust across the planet and even into the atmosphere, which is why the Martian sky can look pinkish or butterscotch in color." },
+        { s: "M", t: "Speaking of the atmosphere, it's extremely thin. The air pressure at the surface is less than one percent of Earth's, and the atmosphere is made up mostly of carbon dioxide. Because it's so thin, it can't hold much heat, so temperatures can swing dramatically between day and night." },
+        { s: "M", t: "Mars is also smaller than Earth, about half the diameter, and its surface gravity is only about thirty-eight percent of ours. To give you an idea, a jump that lifts you thirty centimeters off the ground here would lift you nearly eighty centimeters on Mars." },
+        { s: "M", t: "Now, one of the most exciting questions about Mars is water. Today, liquid water can't last long on the surface. But features such as dried riverbeds, and minerals that only form in water, suggest that billions of years ago Mars was much wetter. That's a big reason scientists search there for signs of ancient life." }
+      ],
+      questions: [
+        { id: "l7q1", q: "According to the professor, why does Mars look red?",
+          options: ["Its surface contains a lot of iron oxide", "Its atmosphere reflects red light from the Sun", "It is covered with red ice", "It is very hot"], answer: 0,
+          explain: "'The Martian surface is covered with dust and rocks rich in iron oxide', yaitu karat." },
+        { id: "l7q2", q: "What does the professor say about the Martian atmosphere?",
+          options: ["It is very thin and mostly carbon dioxide", "It is thicker than Earth's", "It keeps temperatures steady", "It contains a lot of oxygen"], answer: 0,
+          explain: "Tekanannya kurang dari 1% Bumi dan 'made up mostly of carbon dioxide'. Karena tipis, suhunya justru berubah drastis." },
+        { id: "l7q3", q: "Why does the professor mention jumping?",
+          options: ["To illustrate how weak the gravity on Mars is", "To describe how astronauts train", "To explain how dust storms begin", "To compare the sizes of Earth and Mars"], answer: 0,
+          explain: "Contoh lompatan (30 cm → hampir 80 cm) menggambarkan gravitasi Mars yang hanya sekitar 38% Bumi." },
+        { id: "l7q4", q: "Why do scientists look for signs of ancient life on Mars?",
+          options: ["There is evidence that Mars was once much wetter", "Liquid water is common on its surface today", "Its atmosphere is similar to Earth's", "Living organisms have already been found there"], answer: 0,
+          explain: "Dasar sungai kering dan mineral yang terbentuk di air menunjukkan Mars dulu basah. 'That's a big reason scientists search there for signs of ancient life.'" }
+      ]
+    },
+    {
+      id: "l8",
+      title: "The Birth of Impressionism",
+      type: "Lecture · Art History",
+      intro: "Dengarkan bagian dari kuliah sejarah seni.",
+      script: [
+        { s: "W", t: "Today we begin our unit on Impressionism. The movement actually got its name almost by accident. In 1874, a group of artists who had been rejected by the official art establishment in Paris organized their own exhibition. One of the paintings was Claude Monet's Impression, Sunrise, a hazy view of a harbor at dawn." },
+        { s: "W", t: "A critic named Louis Leroy used that title to mock the whole group, calling them Impressionists. He meant it as an insult, but the artists eventually adopted the name themselves." },
+        { s: "W", t: "So what made their work so different? Traditional painters usually worked in studios and aimed for smooth, highly detailed finishes. The Impressionists wanted to capture how light and color change from moment to moment. They often painted outdoors, worked quickly, and left their brushstrokes visible." },
+        { s: "W", t: "Technology helped, too. In the 1840s, paint sold in small metal tubes was introduced. Before that, artists usually had to grind and mix their own pigments, which made painting outside very inconvenient. With tubes, painters could carry a full range of colors into the countryside." }
+      ],
+      questions: [
+        { id: "l8q1", q: "How did Impressionism get its name?",
+          options: ["A critic used the title of a Monet painting to mock the group", "The artists chose it at their first meeting", "It came from the name of a gallery in Paris", "A museum gave the name to the group"], answer: 0,
+          explain: "Kritikus Louis Leroy memakai judul 'Impression, Sunrise' untuk mengejek; para seniman kemudian menerima nama itu." },
+        { id: "l8q2", q: "What were the Impressionists mainly trying to capture?",
+          options: ["The way light and color change from moment to moment", "Detailed portraits of famous people", "Scenes from ancient history", "Perfectly smooth surfaces"], answer: 0,
+          explain: "'The Impressionists wanted to capture how light and color change from moment to moment.'" },
+        { id: "l8q3", q: "According to the professor, how did traditional painters usually work?",
+          options: ["In studios, aiming for smooth, detailed finishes", "Outdoors, using quick brushstrokes", "Only with paint from metal tubes", "In groups, sharing one canvas"], answer: 0,
+          explain: "'Traditional painters usually worked in studios and aimed for smooth, highly detailed finishes.'" },
+        { id: "l8q4", q: "Why does the professor mention paint tubes?",
+          options: ["They made it practical to paint outdoors", "They made paintings last longer", "They were invented by Monet", "They made paint cheaper than canvas"], answer: 0,
+          explain: "Sebelum ada tube, melukis di luar 'very inconvenient'; dengan tube pelukis bisa membawa semua warna ke alam terbuka." }
+      ]
+    },
+    {
+      id: "l9",
+      title: "Opportunity Cost",
+      type: "Lecture · Economics",
+      intro: "Dengarkan bagian dari kuliah ekonomi.",
+      script: [
+        { s: "M", t: "Today's concept is one of the most important in economics: opportunity cost. The opportunity cost of a choice is the value of the next best alternative you give up when you make that choice." },
+        { s: "M", t: "Let me give you an example. Suppose you have a free Saturday afternoon. You could work a shift at a cafe and earn sixty dollars, or you could go to a concert with friends. If you choose the concert, the ticket price isn't the only cost. You're also giving up the sixty dollars you could have earned. That sixty dollars is part of your opportunity cost." },
+        { s: "M", t: "Notice that opportunity cost isn't always about money. If you spend the evening studying for an exam, the opportunity cost might be the sleep you didn't get, or the time you could have spent with friends." },
+        { s: "M", t: "So why does this matter? People and businesses often focus only on the money they actually spend, and they forget about the alternatives they give up. Thinking in terms of opportunity cost helps you make better decisions, because it forces you to compare all your options, not just the obvious ones." }
+      ],
+      questions: [
+        { id: "l9q1", q: "How does the professor define opportunity cost?",
+          options: ["The value of the next best alternative given up", "The total amount of money spent on a purchase", "The price of a concert ticket", "The profit a business earns"], answer: 0,
+          explain: "'the value of the next best alternative you give up when you make that choice.'" },
+        { id: "l9q2", q: "In the professor's example, what is part of the opportunity cost of going to the concert?",
+          options: ["The sixty dollars that could have been earned at the cafe", "The cost of transportation", "The time spent buying the ticket", "The price of food at the concert"], answer: 0,
+          explain: "'You're also giving up the sixty dollars you could have earned. That sixty dollars is part of your opportunity cost.'" },
+        { id: "l9q3", q: "What point does the professor make with the example of studying for an exam?",
+          options: ["Opportunity cost is not always measured in money", "Studying is always the best choice", "Sleep has no economic value", "Students should work instead of studying"], answer: 0,
+          explain: "Kalimat pembuka bagian itu: 'opportunity cost isn't always about money.'" },
+        { id: "l9q4", q: "According to the professor, why is the idea of opportunity cost useful?",
+          options: ["It makes people compare all of their options", "It helps people spend more money", "It shows that every choice is free", "It explains why prices rise"], answer: 0,
+          explain: "'it forces you to compare all your options, not just the obvious ones.'" }
+      ]
+    },
+    {
+      id: "l10",
+      title: "How Caves Form",
+      type: "Lecture · Geology",
+      intro: "Dengarkan bagian dari kuliah geologi.",
+      script: [
+        { s: "W", t: "Most of the world's large caves form in a type of rock called limestone. To understand how, we need to start with rain. As rainwater falls through the air and soaks through the soil, it absorbs carbon dioxide and becomes slightly acidic. It forms a weak acid called carbonic acid." },
+        { s: "W", t: "Limestone is made mostly of calcium carbonate, which slowly dissolves in this weak acid. As acidic water seeps through cracks in the rock, it gradually widens them. Over hundreds of thousands of years, small cracks can grow into long passages and huge chambers." },
+        { s: "W", t: "Caves also contain some fascinating formations. When water dripping from a cave ceiling loses some of its carbon dioxide, it can no longer hold all of its dissolved minerals, so it leaves behind a tiny amount of calcium carbonate. Drop by drop, these deposits build up. Formations that hang down from the ceiling are called stalactites, and those that rise up from the floor are called stalagmites." },
+        { s: "W", t: "These formations grow incredibly slowly, often just a centimeter or so per century. That's why visitors are asked not to touch them. The natural oils from our skin can stop them from growing." }
+      ],
+      questions: [
+        { id: "l10q1", q: "According to the professor, how does rainwater become acidic?",
+          options: ["It absorbs carbon dioxide from the air and soil", "It dissolves limestone in the clouds", "It mixes with salt from the ocean", "It is heated underground"], answer: 0,
+          explain: "'it absorbs carbon dioxide and becomes slightly acidic', membentuk carbonic acid." },
+        { id: "l10q2", q: "Why do large caves often form in limestone?",
+          options: ["Limestone slowly dissolves in weak acid", "Limestone is softer than soil", "Limestone contains many empty spaces from the start", "Limestone melts at low temperatures"], answer: 0,
+          explain: "Limestone sebagian besar kalsium karbonat 'which slowly dissolves in this weak acid', sehingga retakan makin lebar." },
+        { id: "l10q3", q: "What is the difference between stalactites and stalagmites?",
+          options: ["Stalactites hang from the ceiling; stalagmites rise from the floor", "Stalactites are made of ice; stalagmites are made of rock", "Stalactites grow faster than stalagmites", "Stalactites form only in limestone caves"], answer: 0,
+          explain: "'Formations that hang down from the ceiling are called stalactites, and those that rise up from the floor are called stalagmites.'" },
+        { id: "l10q4", q: "Why are visitors asked not to touch cave formations?",
+          options: ["Oils from skin can stop their growth", "The formations are sharp and dangerous", "Touching them causes them to break immediately", "They contain harmful chemicals"], answer: 0,
+          explain: "'The natural oils from our skin can stop them from growing.' Pertumbuhannya sangat lambat, jadi kerusakan sulit pulih." }
       ]
     }
   ],

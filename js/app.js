@@ -10,6 +10,7 @@
   };
   // Rentang skor bagian TOEFL ITP (untuk estimasi kasar)
   const ITP_RANGE = { listening: [31, 68], structure: [31, 68], reading: [31, 67] };
+  const SIM_PASSAGES = 5; // jumlah passage per simulasi Reading (ITP asli: 5)
 
   /* ───────── Utilities ───────── */
   const store = {
@@ -298,7 +299,8 @@
   }
 
   function viewReading() {
-    const total = D.reading.reduce((n, p) => n + p.questions.length, 0);
+    const nSim = Math.min(SIM_PASSAGES, D.reading.length);
+    const total = Math.round(D.reading.reduce((n, p) => n + p.questions.length, 0) * nSim / D.reading.length);
     return { html: `
       <div class="page-head">
         <div class="eyebrow">Section 3</div>
@@ -314,7 +316,7 @@
             <div><button class="btn" data-act="start-reading:${p.id}">Latihan</button></div>
           </div>`).join('')}
       </div>
-      ${modeCard('Simulasi Reading', `Semua ${D.reading.length} passage (${total} soal) dengan timer ±${Math.round(total * 66 / 60)} menit, setara tempo ujian asli (50 soal / 55 menit).`, '<span class="pill accent">⏱ berwaktu</span>', 'sim-reading', 'Mulai simulasi')}
+      ${modeCard('Simulasi Reading', `${nSim} passage acak (±${total} soal) dengan timer ±${Math.round(total * 66 / 60)} menit, setara tempo ujian asli (50 soal / 55 menit).`, '<span class="pill accent">⏱ berwaktu</span>', 'sim-reading', 'Mulai simulasi')}
       <div class="card" style="margin-top:16px">
         <h3>Strategi Reading</h3>
         <ul class="tips">
@@ -787,7 +789,8 @@
     startSession({ section: 'structure', mode, title, items, secPerQ: 37.5 });
   }
   function startReading(pid, mode) {
-    const ps = pid ? [findPassage(pid)] : D.reading;
+    // Simulasi: 5 passage acak (seperti ITP), urutan tetap sesuai bank soal
+    const ps = pid ? [findPassage(pid)] : shuffle(D.reading).slice(0, SIM_PASSAGES).sort((a, b) => D.reading.indexOf(a) - D.reading.indexOf(b));
     const items = ps.flatMap((p) => p.questions.map((q) => POOL[q.id]));
     startSession({ section: 'reading', mode, title: pid ? ps[0].title : 'Simulasi Reading', items, secPerQ: 66 });
   }
