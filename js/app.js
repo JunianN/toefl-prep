@@ -183,6 +183,37 @@
     .slice(0, n);
   const knownWords = () => new Set(store.get('known', []));
 
+  // Pengulangan berjadwal (sistem kotak Leitner). Tiap kata: { box 0–5, due 'YYYY-MM-DD', first }.
+  // "Sudah hafal" menaikkan kotak dan memperpanjang jeda; "Belum hafal" kembali ke kotak 0, muncul lagi besok.
+  const SRS_DAYS = [1, 1, 3, 7, 14, 30]; // jeda (hari) setelah naik ke kotak ini
+  const NEW_PER_DAY = 10;
+  const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d); };
+  function srsAll() {
+    const s = store.get('srs', null);
+    if (s) return s;
+    // Pertama kali: kata yang dulu ditandai hafal masuk kotak 2 dan diulas mulai hari ini
+    const init = {};
+    knownWords().forEach((w) => { init[w] = { box: 2, due: dayKey(), first: 'lama' }; });
+    store.set('srs', init);
+    return init;
+  }
+  function srsRate(w, ok) {
+    const all = srsAll(); const t = dayKey();
+    const c = all[w] || { box: 0, first: t };
+    c.box = ok ? Math.min(c.box + 1, 5) : 0;
+    c.due = addDays(SRS_DAYS[c.box]);
+    all[w] = c; store.set('srs', all);
+  }
+  // Dek hari ini: kartu jatuh tempo (yang paling telat dulu), lalu maksimal 10 kata baru per hari
+  function srsQueue() {
+    const all = srsAll(); const t = dayKey();
+    const due = D.vocab.filter((v) => all[v.w] && all[v.w].due <= t)
+      .sort((a, b) => all[a.w].due.localeCompare(all[b.w].due) || all[a.w].box - all[b.w].box);
+    const newToday = Object.values(all).filter((c) => c.first === t).length;
+    const fresh = D.vocab.filter((v) => !all[v.w]).slice(0, Math.max(0, NEW_PER_DAY - newToday));
+    return [...due, ...fresh];
+  }
+
   /* ───────── Text-to-speech (Listening) ───────── */
   const TTS = {
     supported: 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window,
@@ -277,11 +308,14 @@
     stopCd(); TTS.stop();
     S.done = true; S.timeUp = timeUp; S.end = Date.now();
     S.correct = S.items.reduce((n, q, i) => n + (S.answers[i] === q.answer ? 1 : 0), 0);
+    // Latihan: soal yang dilewati tidak dihitung. Simulasi: soal kosong tetap salah, seperti ujian asli.
+    S.skipped = S.mode === 'sim' ? 0 : S.answers.filter((a) => a === null).length;
+    const scored = S.items.length - S.skipped;
     if (S.mode === 'sim') {
       S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
       logAnswers(S.items.map((q, i) => [q.id, S.answers[i] === q.answer])); // latihan sudah dicatat per jawaban
     }
-    addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: S.items.length, secs: Math.round((S.end - S.start) / 1000), date: S.end });
+    if (scored) addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: scored, secs: Math.round((S.end - S.start) / 1000), date: S.end });
     if (S.fullTest && FT) {
       FT.sessions[S.section] = S;
       FT.stage++;
@@ -387,6 +421,7 @@
     if (FT) FT.confirmQuit = false;
     if (r !== 'quiz') TTS.stop();
     if (r !== 'writing') pauseWriteTimer();
+    if (r !== 'progress') { importPending = null; importMsg = null; resetConfirm = false; }
     render();
     window.scrollTo(0, 0);
   });
@@ -442,7 +477,7 @@
         ${card('structure', '✍️', 'Structure & Written Expression', 'Melengkapi kalimat dan menemukan kesalahan grammar, gaya TOEFL ITP.', sectionStat('structure'), counts.structure + ' soal')}
         ${card('reading', '📖', 'Reading Comprehension', 'Passage akademik dengan soal main idea, detail, kosakata, dan inferensi.', sectionStat('reading'), counts.reading + ' soal')}
         ${card('listening', '🎧', 'Listening Comprehension', 'Dialog pendek, percakapan kampus, dan kuliah singkat dengan format Part A/B/C seperti ITP.', sectionStat('listening'), counts.listening + ' soal')}
-        ${card('vocab', '🗂️', 'Kosakata Akademik', 'Flashcard dan kuis sinonim untuk kata-kata yang sering muncul di TOEFL.', pct(known, D.vocab.length), D.vocab.length + ' kata')}
+        ${card('vocab', '🗂️', 'Kosakata Akademik', 'Flashcard dan kuis sinonim untuk kata-kata yang sering muncul di TOEFL.', pct(known, D.vocab.length), srsQueue().length ? srsQueue().length + ' kartu hari ini' : D.vocab.length + ' kata')}
         ${card('writing', '📝', 'Writing', 'Academic Discussion dan esai dengan timer, penghitung kata, dan checklist.', 0, D.writing.length + ' prompt')}
         ${card('progress', '📈', 'Progres & Estimasi Skor', 'Riwayat latihan, skor terbaik per bagian, dan estimasi skor ITP.', 0, 'statistik')}
       </div>
@@ -704,7 +739,7 @@
     let feedback = '';
     if (revealed) {
       const ok = chosen === q.answer;
-      feedback = `<div class="feedback ${ok ? 'ok' : 'bad'}" role="status"><strong>${ok ? 'Benar!' : chosen === null ? 'Dilewati.' : 'Kurang tepat.'}</strong>
+      feedback = `<div class="feedback ${ok ? 'ok' : chosen === null ? 'skip' : 'bad'}" role="status"><strong>${ok ? 'Benar!' : chosen === null ? 'Dilewati (tidak dihitung salah).' : 'Kurang tepat.'}</strong>
         ${ok ? '' : `<div>Jawaban yang benar: <b>${LETTERS[q.answer]}. ${esc(q.options[q.answer])}</b></div>`}
         <p>${esc(q.explain)}</p></div>`;
     }
@@ -794,10 +829,10 @@
   /* ───────── View: Result ───────── */
   function viewResult() {
     if (!S || !S.done) { go('#/'); return null; }
-    const n = S.items.length, c = S.correct, p = pct(c, n);
+    const n = S.items.length - (S.skipped || 0), c = S.correct, p = pct(c, n);
     const secs = Math.round((S.end - S.start) / 1000);
     const est = estimate(S.section, c, n);
-    const msg = p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
+    const msg = !n ? 'Semua soal dilewati, jadi belum ada skor. Kunci dan pembahasannya tetap bisa dibaca di bawah.' : p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
     const onlyWrong = !!S.onlyWrong;
     // Transkrip Part B/C ditampilkan di atas; Part A langsung di tiap soal
     const audios = [...new Set(S.items.filter((q) => q.ctx && q.ctx.type === 'audio' && q.part !== 'A').map((q) => q.ctx.id))].map(findAudio);
@@ -805,13 +840,14 @@
 
     const review = S.items.map((q, i) => {
       const ok = S.answers[i] === q.answer;
+      const skipped = S.mode !== 'sim' && S.answers[i] === null;
       if (onlyWrong && ok) return '';
       const ctxTag = q.ctx ? `<span class="pill">${esc(q.ctx.type === 'passage' ? findPassage(q.ctx.id).title : findAudio(q.ctx.id).title)}</span> ` : '';
       return `<div class="review-item">
-        <div class="row" style="margin-bottom:6px"><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? '✓ Benar' : '✗ Salah'}</span>${ctxTag}<span class="muted small">Soal ${i + 1}</span></div>
+        <div class="row" style="margin-bottom:6px"><span class="pill ${ok ? 'ok' : skipped ? '' : 'bad'}">${ok ? '✓ Benar' : skipped ? '↷ Dilewati' : '✗ Salah'}</span>${ctxTag}<span class="muted small">Soal ${i + 1}</span></div>
         ${miniT(q)}
         <div class="qprompt">${promptHtml(q)}</div>
-        ${ok ? '' : `<div class="ans-line bad">Jawabanmu: ${S.answers[i] === null ? '<i>tidak dijawab</i>' : `${LETTERS[S.answers[i]]}. ${esc(q.options[S.answers[i]])}`}</div>`}
+        ${ok || skipped ? '' : `<div class="ans-line bad">Jawabanmu: ${S.answers[i] === null ? '<i>tidak dijawab</i>' : `${LETTERS[S.answers[i]]}. ${esc(q.options[S.answers[i]])}`}</div>`}
         <div class="ans-line ok">Kunci: <b>${LETTERS[q.answer]}. ${esc(q.options[q.answer])}</b></div>
         <div class="explain">${esc(q.explain)}</div>
       </div>`;
@@ -827,6 +863,7 @@
             <p>${msg}${S.timeUp ? ' <b>(Waktu habis)</b>' : ''}</p>
             <div class="row">
               <span class="pill">⏱ ${fmtTime(secs)}</span>
+              ${S.skipped ? `<span class="pill" title="Soal yang dilewati tidak dihitung di skor">${S.skipped} dilewati</span>` : ''}
               ${est ? `<span class="pill accent" title="Tabel konversi gaya ITP (bukan tabel resmi ETS). Rentang melebar bila soalnya sedikit.">Estimasi skor bagian ITP: ${est.score} (${est.lo}–${est.hi})</span>` : ''}
             </div>
           </div>
@@ -847,10 +884,10 @@
   }
 
   /* ───────── View: Vocab ───────── */
-  const V = { tab: 'cards', i: 0, flipped: false, onlyUnknown: false };
+  const V = { tab: 'cards', i: 0, flipped: false, deck: 'due' };
   function vocabDeck() {
     const known = knownWords();
-    return V.onlyUnknown ? D.vocab.filter((v) => !known.has(v.w)) : D.vocab;
+    return V.deck === 'due' ? srsQueue() : D.vocab;
   }
   function viewVocab() {
     const known = knownWords();
@@ -860,16 +897,25 @@
     let body = '';
     if (V.tab === 'cards') {
       const deck = vocabDeck();
+      const nDue = V.deck === 'due' ? deck.length : srsQueue().length;
+      const deckSwitch = `<div class="row" style="margin-bottom:12px;justify-content:center">
+        <div class="deck-switch"><button class="${V.deck === 'due' ? 'active' : ''}" data-act="vdeck:due">Ulasan hari ini (${nDue})</button><button class="${V.deck === 'all' ? 'active' : ''}" data-act="vdeck:all">Semua kartu (${D.vocab.length})</button></div></div>`;
       if (!deck.length) {
-        body = `<div class="card empty"><h3>Semua kata sudah dihafal 🎉</h3><p>Matikan filter untuk mengulang semua kartu.</p><button class="btn" data-act="vfilter">Tampilkan semua</button></div>`;
+        const all = srsAll(); const tmr = addDays(1);
+        const nextDue = Object.values(all).map((c) => c.due).sort()[0];
+        const dueTmr = Object.values(all).filter((c) => c.due <= tmr).length;
+        body = `${deckSwitch}<div class="card empty"><h3>Ulasan hari ini selesai 🎉</h3>
+          <p>${dueTmr ? `Besok ada <b>${dueTmr} kartu</b> yang perlu diulas.` : nextDue ? `Ulasan berikutnya: ${nextDue}.` : ''} Jatah kata baru hari ini (${NEW_PER_DAY}) juga sudah habis. Kartu muncul tepat saat hampir lupa, jadi lebih awet di ingatan.</p>
+          <div class="row" style="justify-content:center"><button class="btn" data-act="vdeck:all">Lihat semua kartu</button><button class="btn ghost" data-act="vtab:quiz">Kuis sinonim</button></div></div>`;
       } else {
         if (V.i >= deck.length) V.i = 0;
         const v = deck[V.i];
-        body = `<div class="flash-wrap">
+        const c = srsAll()[v.w];
+        body = `<div class="flash-wrap">${deckSwitch}
           <div class="row" style="margin-bottom:12px">
-            <span class="pill">${V.i + 1} / ${deck.length}</span>
-            <span class="pill ok">${known.size} dihafal</span><span class="spacer"></span>
-            <label class="small"><input type="checkbox" data-change="vfilter" ${V.onlyUnknown ? 'checked' : ''}> Hanya yang belum hafal</label>
+            <span class="pill">${V.deck === 'due' ? `sisa ${deck.length}` : `${V.i + 1} / ${deck.length}`}</span>
+            ${c ? `<span class="pill" title="Kotak naik setiap kali kamu ingat; makin tinggi, makin jarang diulas">Kotak ${c.box}/5</span>` : '<span class="pill accent">Kata baru</span>'}
+            <span class="spacer"></span><span class="pill ok">${known.size} dihafal</span>
           </div>
           <div class="flashcard ${V.flipped ? 'flipped' : ''}" data-act="flip" role="button" tabindex="0" aria-label="Balik kartu">
             <div class="flash-inner">
@@ -888,7 +934,8 @@
             <button class="btn" data-act="vknown">Sudah hafal ✓</button>
             <button class="btn ghost" data-act="vnext" aria-label="Kartu berikutnya">→</button>
           </div>
-          <p class="muted small" style="text-align:center;margin-top:12px"><kbd>←</kbd> <kbd>→</kbd> pindah kartu · <kbd>K</kbd> sudah hafal · <kbd>U</kbd> belum hafal</p>
+          <p class="muted small" style="text-align:center;margin-top:12px"><kbd>←</kbd> <kbd>→</kbd> pindah kartu · <kbd>K</kbd> sudah hafal · <kbd>U</kbd> belum hafal<br>
+            Sudah hafal: kartu muncul lagi setelah 1, 3, 7, 14, lalu 30 hari. Belum hafal: muncul lagi besok.</p>
         </div>`;
       }
     } else if (V.tab === 'quiz') {
@@ -1055,10 +1102,59 @@
       <div class="row">
         ${mistakes().length ? `<button class="btn" data-act="review-mistakes">Ulang soal yang salah (${mistakes().length})</button>` : ''}
         <button class="btn ghost" data-act="export">Unduh data (JSON)</button>
+        <label class="btn ghost">Impor data<input type="file" accept=".json,application/json" data-change="import" hidden></label>
         <button class="btn ghost" data-act="reset">${resetConfirm ? 'Yakin? Semua progres akan dihapus. Klik lagi' : 'Reset progres'}</button>
-      </div>` };
+      </div>
+      ${importMsg ? `<p id="importBox" class="${importMsg.ok ? 'callout' : 'warn-text'}" style="margin-top:12px">${importMsg.text}</p>` : ''}
+      ${importPending ? `<div class="card" id="importBox" style="margin-top:12px;border-left:4px solid var(--warn)">
+        <h3>Impor ${esc(importPending.name)}?</h3>
+        <p>Isi file: ${importPending.summary}.</p>
+        <p class="warn-text">Progres yang sekarang ada di browser ini akan diganti dengan isi file. Unduh datamu dulu kalau masih ingin menyimpannya.</p>
+        <div class="row"><button class="btn" data-act="import-confirm">Ganti progres dengan file ini</button><button class="btn ghost" data-act="import-cancel">Batal</button></div>
+      </div>` : ''}` };
   }
   let resetConfirm = false;
+  let importPending = null; // { name, data, summary }
+  let importMsg = null; // { ok, text }
+  const showImportBox = () => document.getElementById('importBox')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+
+  /* ───────── Ekspor / impor progres ───────── */
+  const DATA_KEYS = { history: 'array', days: 'array', mistakes: 'array', known: 'array', alog: 'array', srs: 'object', rate: 'number' };
+  const keyOk = (k, v) => (k.startsWith('draft:') ? typeof v === 'string'
+    : DATA_KEYS[k] === 'array' ? Array.isArray(v)
+    : DATA_KEYS[k] === 'object' ? !!v && typeof v === 'object' && !Array.isArray(v)
+    : DATA_KEYS[k] ? typeof v === DATA_KEYS[k] : false);
+  function exportData() {
+    const data = {};
+    Object.keys(localStorage).filter((k) => k.startsWith('toefl:') && k !== 'toefl:theme').forEach((k) => {
+      try { data[k.slice(6)] = JSON.parse(localStorage.getItem(k)); } catch { /* lewati nilai rusak */ }
+    });
+    return { app: 'toefl-prep', version: 2, exported: new Date().toISOString(), data };
+  }
+  // Menerima format baru ({app, data}) dan format ekspor lama (kunci langsung di akar)
+  function parseImport(text) {
+    let j;
+    try { j = JSON.parse(text); } catch { throw new Error('File ini bukan JSON yang valid.'); }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Isi file tidak dikenali.');
+    const src = j.app === 'toefl-prep' && j.data && typeof j.data === 'object' ? j.data : j;
+    const data = {};
+    Object.entries(src).forEach(([k, v]) => { if (keyOk(k, v)) data[k] = v; });
+    if (!Object.keys(data).length || !(data.history || data.alog || data.known || data.srs)) throw new Error('File ini bukan file ekspor TOEFL Prep.');
+    const parts = [];
+    parts.push(`${(data.history || []).length} sesi`);
+    if (data.alog) parts.push(`${data.alog.length} jawaban tercatat`);
+    parts.push(`${(data.known || []).length} kosakata dihafal`);
+    if (data.mistakes) parts.push(`${data.mistakes.length} soal di bank kesalahan`);
+    const drafts = Object.keys(data).filter((k) => k.startsWith('draft:')).length;
+    if (drafts) parts.push(`${drafts} draf Writing`);
+    const last = (data.history || []).reduce((m, e) => Math.max(m, e.date || 0), 0);
+    if (last) parts.push(`sesi terakhir ${fmtDate(last)}`);
+    return { data, summary: parts.join(', ') };
+  }
+  function applyImport(data) {
+    Object.keys(localStorage).filter((k) => k.startsWith('toefl:') && k !== 'toefl:theme').forEach((k) => localStorage.removeItem(k));
+    Object.entries(data).forEach(([k, v]) => store.set(k, v));
+  }
 
   /* ───────── Analisis kelemahan per tipe soal ───────── */
   const accClass = (p) => (p >= 80 ? 'ok' : p >= 60 ? 'mid' : 'bad');
@@ -1101,7 +1197,7 @@
   function sessionSkillHtml() {
     const g = {};
     S.items.forEach((q, i) => {
-      if (!q.skill || !SKILLS[q.skill]) return;
+      if (!q.skill || !SKILLS[q.skill] || (S.mode !== 'sim' && S.answers[i] === null)) return;
       const s = g[q.skill] || (g[q.skill] = { c: 0, t: 0 });
       s.t++; if (S.answers[i] === q.answer) s.c++;
     });
@@ -1295,7 +1391,7 @@
       case 'choose': return S && choose(+arg);
       case 'next': return S && move(1);
       case 'prev': return S && move(-1);
-      case 'skip': if (!S) return; S.revealed[S.idx] = true; markMistake(S.items[S.idx].id, false); return render(true);
+      case 'skip': if (!S || S.mode === 'sim') return; S.revealed[S.idx] = true; return render(true); // dilewati: tidak dihitung salah
       case 'goto': if (!S) return; S.idx = +arg; return render(true);
       case 'submit': {
         if (!S) return;
@@ -1333,13 +1429,14 @@
       case 'vknown': case 'vunknown': {
         const deck = vocabDeck(); const v = deck[V.i]; if (!v) return;
         const k = knownWords(); act === 'vknown' ? k.add(v.w) : k.delete(v.w); store.set('known', [...k]);
+        srsRate(v.w, act === 'vknown');
         V.flipped = false;
-        if (!(V.onlyUnknown && act === 'vknown')) V.i = (V.i + 1) % deck.length; // kartu yang dihafal hilang dari dek terfilter
+        if (V.deck !== 'due') V.i = (V.i + 1) % deck.length; // di dek ulasan, kartu yang dinilai keluar dari dek
         addDay();
         return render();
       }
       case 'vsay': { const v = vocabDeck()[V.i]; if (v) TTS.say(v.w + '. ' + v.ex); return; }
-      case 'vfilter': V.onlyUnknown = false; return render();
+      case 'vdeck': V.deck = arg; V.i = 0; V.flipped = false; return render();
       case 'vquiz': return vocabQuiz(arg === 'unknown');
 
       case 'wopen': {
@@ -1378,13 +1475,19 @@
       }
 
       case 'export': {
-        const data = { history: store.get('history', []), known: store.get('known', []), mistakes: store.get('mistakes', []), days: store.get('days', []), alog: store.get('alog', []) };
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/json' }));
         a.download = `toefl-progress-${dayKey()}.json`; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         return;
       }
+      case 'import-confirm': {
+        if (!importPending) return;
+        applyImport(importPending.data);
+        importMsg = { ok: true, text: `✓ Progres dari ${esc(importPending.name)} berhasil diimpor.` };
+        importPending = null; render(true); return showImportBox();
+      }
+      case 'import-cancel': importPending = null; importMsg = null; return render();
       case 'reset': {
         if (!resetConfirm) { resetConfirm = true; return render(); }
         Object.keys(localStorage).filter((k) => k.startsWith('toefl:') && k !== 'toefl:theme').forEach((k) => localStorage.removeItem(k));
@@ -1400,8 +1503,17 @@
     const [act, arg] = el.dataset.change.split(':');
     if (act === 'rate') store.set('rate', parseFloat(el.value));
     if (act === 'only-wrong' && S) { S.onlyWrong = el.checked; render(); }
-    if (act === 'vfilter') { V.onlyUnknown = el.checked; V.i = 0; V.flipped = false; render(); }
     if (act === 'wcheck') W.checks[arg] = el.checked;
+    if (act === 'import') {
+      const file = el.files && el.files[0];
+      el.value = ''; // file yang sama bisa dipilih lagi
+      if (!file) return;
+      file.text().then((text) => {
+        try { importPending = { name: file.name, ...parseImport(text) }; importMsg = null; }
+        catch (err) { importPending = null; importMsg = { ok: false, text: `Impor gagal: ${esc(err.message)}` }; }
+        render(true); showImportBox();
+      });
+    }
   });
 
   app.addEventListener('input', (e) => {
@@ -1444,6 +1556,21 @@
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t;
     store.set('theme', t);
+  });
+
+  /* ───────── PWA: bisa dipasang dan dibuka offline ───────── */
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  let installEvt = null;
+  const installBtn = document.getElementById('installBtn');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (installBtn) installBtn.hidden = false; });
+  window.addEventListener('appinstalled', () => { installEvt = null; if (installBtn) installBtn.hidden = true; });
+  installBtn?.addEventListener('click', async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null; installBtn.hidden = true;
   });
 
   render();

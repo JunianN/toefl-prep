@@ -1,0 +1,16 @@
+{
+  "name": "TOEFL Prep: Latihan TOEFL Interaktif",
+  "short_name": "TOEFL Prep",
+  "description": "Latihan TOEFL: Structure, Reading, Listening, kosakata, dan Writing, dengan pembahasan berbahasa Indonesia.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1220",
+  "theme_color": "#4338ca",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -165,6 +165,7 @@ u.seg sup { font-size: .68rem; font-weight: 800; color: var(--accent); margin-le
 .feedback { margin-top: 16px; padding: 14px 16px; border-radius: 11px; font-size: .95rem; }
 .feedback.ok { background: var(--ok-soft); }
 .feedback.bad { background: var(--bad-soft); }
+.feedback.skip { background: var(--surface-2); }
 .feedback strong { display: block; margin-bottom: 4px; }
 .feedback.ok strong { color: var(--ok); }
 .feedback.bad strong { color: var(--bad); }
@@ -276,3 +277,7 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+/* Kosakata: pilihan dek */
+.deck-switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.deck-switch button { border: none; background: transparent; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: .88rem; color: var(--muted); }
+.deck-switch button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }

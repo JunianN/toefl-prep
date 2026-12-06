@@ -6,18 +6,19 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 - **Structure & Written Expression**: sentence completion dan error identification gaya TOEFL ITP.
 - **Reading**: passage akademik; paragraf yang dirujuk soal disorot otomatis.
 - **Listening** format ITP: Part A (dialog pendek dan idiom), Part B (percakapan), Part C (kuliah), dibacakan lewat text-to-speech browser. Simulasinya meniru ujian asli: audio otomatis sekali, pertanyaan dibacakan narator, jeda 12 detik, tanpa kembali.
-- **Kosakata**: flashcard 40 kata akademik, kuis sinonim, penanda "sudah hafal".
+- **Kosakata**: flashcard 40 kata akademik dengan pengulangan berjadwal (sistem kotak Leitner: kartu muncul lagi setelah 1, 3, 7, 14, lalu 30 hari; maksimal 10 kata baru per hari), plus kuis sinonim.
 - **Writing**: prompt Academic Discussion dan esai, timer, penghitung kata, draf tersimpan otomatis, checklist.
-- **Mode Latihan** (pembahasan langsung) dan **Mode Simulasi** (berwaktu, nilai di akhir).
+- **Mode Latihan** (pembahasan langsung; soal yang dilewati tidak dihitung salah) dan **Mode Simulasi** (berwaktu, nilai di akhir).
 - **Bank kesalahan**: soal yang salah bisa diulang.
 - **Tes simulasi lengkap**: Listening → Structure → Reading berurutan, lalu satu skor total ITP lengkap dengan rentang perkiraan dan level CEFR.
 - **Estimasi skor**: tabel konversi raw score bergaya ITP (bukan tabel resmi ETS) plus rentang ketidakpastian.
 - **Analisis kelemahan per tipe soal**: setiap jawaban dikelompokkan ke 21 tipe (mis. inversi, parallel structure, inferensi, makna tersirat). Halaman Progres menampilkan akurasi per tipe, 3 titik terlemah beserta tips, dan tombol latihan khusus tipe itu.
-- **Progres**: riwayat, streak harian, dan tren skor tes lengkap. Semua tersimpan di `localStorage`.
+- **Progres**: riwayat, streak harian, dan tren skor tes lengkap. Semua tersimpan di `localStorage`, dan bisa diunduh lalu diimpor ke browser atau perangkat lain.
+- Bisa dipasang sebagai aplikasi (PWA) dan dibuka tanpa internet setelah kunjungan pertama.
 - Mode gelap, responsif, pintasan keyboard (`A`–`D`, `Enter`).
 
 ## Menjalankan
-Buka `index.html` langsung di browser (Chrome/Edge disarankan untuk Listening).
+Buka `index.html` langsung di browser (Chrome/Edge disarankan untuk Listening). Fitur offline/PWA hanya aktif lewat `http(s)`, misalnya `python -m http.server`.
 
 Untuk online gratis: push ke GitHub, lalu aktifkan **Settings → Pages → Deploy from branch** (root).
 
@@ -32,4 +33,6 @@ index.html      kerangka halaman
 css/style.css   tampilan (tema terang/gelap)
 js/data.js      bank soal, kosakata, prompt writing
 js/app.js       routing, mesin kuis, TTS, progres
+sw.js           service worker (offline)
+manifest.webmanifest, icons/   data aplikasi PWA
 ```
