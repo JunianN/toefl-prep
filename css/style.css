@@ -259,6 +259,20 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); 
   .card { padding: 16px; }
   .flash-word { font-size: 1.9rem; }
 }
+/* Analisis kelemahan per tipe soal */
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px auto auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.skill-row:first-of-type { border-top: 0; }
+.skill-name { font-size: .9rem; line-height: 1.3; }
+.skill-bar { height: 7px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.skill-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--muted); }
+.skill-bar.ok > span { background: var(--ok); }
+.skill-bar.mid > span { background: var(--warn); }
+.skill-bar.bad > span { background: var(--bad); }
+.skill-bar.few > span { opacity: .45; }
+.skill-num { font-size: .85rem; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.focus-list { margin-top: 10px; }
+.focus-item { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); margin-bottom: 8px; }
+.focus-home { margin-bottom: 28px; border-left: 4px solid var(--bad); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

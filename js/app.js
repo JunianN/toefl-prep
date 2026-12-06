@@ -72,6 +72,56 @@
   const audiosOfPart = (p) => D.listening.filter((a) => AUDIO[a.id].part === p);
   const spkName = (s) => (s === 'W' ? 'Woman' : s === 'N' ? 'Narrator' : 'Man');
 
+  /* ───────── Tipe soal (untuk analisis kelemahan) ─────────
+     Structure: label manual di data.js (field `skill`).
+     Reading & Listening: dideteksi otomatis dari pola pertanyaan (bisa ditimpa dengan field `skill`). */
+  const SKILLS = {
+    'conj-prep': { sec: 'structure', label: 'Konjungsi vs preposisi', tip: 'Cek yang mengikuti: klausa (subjek + verb) butuh konjungsi (because, although); frasa benda butuh preposisi (because of, despite). Ingat juga for (durasi) vs since (titik waktu).' },
+    inversion: { sec: 'structure', label: 'Inversi', tip: 'Setelah Not until, Rarely, Seldom, Never, Only after, Not only di awal kalimat, auxiliary pindah ke depan subjek: "Rarely has there been…". Conditional tanpa if juga inversi: "Had the team started…".' },
+    agreement: { sec: 'structure', label: 'Subject–verb agreement', tip: 'Coret frasa di antara subjek dan verb (of…, which…, appositive di antara koma). Each/every/neither of = tunggal. Pada neither…nor, verb ikut subjek terdekat.' },
+    parallel: { sec: 'structure', label: 'Parallel structure', tip: 'Item dalam daftar (A, B, and C) dan setelah and/or harus berbentuk sama: semua noun, semua gerund, atau semua to + V.' },
+    comparison: { sec: 'structure', label: 'Perbandingan', tip: 'Ada than → comparative; membandingkan dengan semua → the + superlative. Kata pendek pakai -er/-est, jangan "more/most" ganda. Pola: The more…, the better…' },
+    clause: { sec: 'structure', label: 'Klausa relatif & reduced clause', tip: 'Satu kalimat hanya boleh punya satu verb utama. Keterangan tambahan memakai who/which/that, atau reduced clause (founded in…, carved into…).' },
+    'verb-form': { sec: 'structure', label: 'Bentuk kata kerja & tenses', tip: 'Cek pasif (penerima aksi + be + V3), perfect (has + V3), subjunctive (suggest/essential that + V dasar), conditional tipe 3 (would have + V3), dan pola advise/ability + to V.' },
+    'word-form': { sec: 'structure', label: 'Bentuk kata, artikel & pronoun', tip: 'Noun/adjective/adverb di posisi yang tepat (explained clearly), uncountable tanpa -s (information, furniture), a vs an menurut bunyi, dan subject vs object pronoun (He, bukan Him).' },
+    'idiom-pair': { sec: 'structure', label: 'Pasangan kata tetap', tip: 'Hafalkan pasangan: neither…nor, either…or, not only…but also, so…that, scarcely/hardly…when, no sooner…than, by means of.' },
+    sentence: { sec: 'structure', label: 'Struktur kalimat dasar', tip: 'Pastikan ada subjek dan verb. Pola It is…that / find it + adj + to V. Hindari double negative (hardly + not).' },
+
+    'r-main': { sec: 'reading', label: 'Ide pokok', tip: 'Jawaban harus mencakup seluruh passage, bukan satu paragraf. Hindari opsi yang terlalu sempit (detail) atau terlalu luas.' },
+    'r-detail': { sec: 'reading', label: 'Detail fakta', tip: 'Cari kata kunci soal di paragraf yang dirujuk, lalu cocokkan dengan parafrase di opsi. Jawaban benar jarang memakai kata yang persis sama dengan teks.' },
+    'r-vocab': { sec: 'reading', label: 'Kosakata dalam konteks', tip: 'Ganti kata di kalimat dengan tiap opsi; pilih yang maknanya tetap masuk akal. Perhatikan kata kontras di sekitarnya (but, however, unlike).' },
+    'r-negative': { sec: 'reading', label: 'Soal NOT / EXCEPT', tip: 'Cari tiga opsi yang memang disebut di teks dan coret. Sisanya jawabannya. Jangan pilih berdasarkan logika umum.' },
+    'r-inference': { sec: 'reading', label: 'Inferensi', tip: 'Jawabannya tidak tertulis langsung tapi harus didukung teks. Hindari opsi ekstrem (always, never, all) dan opsi yang terlalu jauh dari teks.' },
+    'r-purpose': { sec: 'reading', label: 'Tujuan penulis', tip: 'Tanyakan: contoh atau perbandingan ini dipakai untuk mendukung klaim apa? Baca kalimat sebelum dan sesudahnya.' },
+
+    'l-implied': { sec: 'listening', label: 'Makna tersirat & idiom', tip: 'Fokus ke pembicara kedua. Jawaban benar adalah parafrase maknanya, bukan kata yang terdengar mirip. Hafalkan idiom umum (tell me about it, you can say that again, give me a hand).' },
+    'l-predict': { sec: 'listening', label: 'Memprediksi tindakan', tip: 'Dengarkan rencana atau keputusan di akhir: "I\'ll…", "That works", "Let\'s…". Hindari opsi yang sudah ditolak di percakapan.' },
+    'l-main': { sec: 'listening', label: 'Topik & tujuan', tip: 'Topik atau tujuan biasanya disebut di 1–2 kalimat pertama: "I wanted to talk about…", "Today we\'ll look at…".' },
+    'l-detail': { sec: 'listening', label: 'Detail', tip: 'Catat angka, nama, dan alasan. Waspadai pengecoh: sering ada dua angka atau dua pilihan disebut, hanya satu yang ditanyakan.' },
+    'l-purpose': { sec: 'listening', label: 'Maksud pembicara', tip: 'Untuk "Why does the professor mention…", contoh itu biasanya menjelaskan konsep yang baru saja disebut. Dengarkan kalimat sebelumnya.' }
+  };
+  function skillOf(q) {
+    if (q.skill) return q.skill;
+    const t = q.q || '';
+    if (q.section === 'reading') {
+      if (/EXCEPT|\bNOT\b/.test(t)) return 'r-negative';
+      if (/closest in meaning/i.test(t)) return 'r-vocab';
+      if (/mainly about|main idea|main purpose|main topic/i.test(t)) return 'r-main';
+      if (/inferred|infer|most likely/i.test(t)) return 'r-inference';
+      if (/^Why does the author/i.test(t)) return 'r-purpose';
+      return 'r-detail';
+    }
+    if (q.section === 'listening') {
+      if (/probably do|will the speakers/i.test(t)) return 'l-predict';
+      if (q.part === 'A') return 'l-implied';
+      if (/mainly about|main topic|Why does the (student|woman|man) go|problem\?$/i.test(t)) return 'l-main';
+      if (/Why does the professor (mention|say|describe)|what point/i.test(t)) return 'l-purpose';
+      return 'l-detail';
+    }
+    return null;
+  }
+  Object.values(POOL).forEach((q) => { q.skill = skillOf(q); });
+
   function prepare(q) {
     if (q.noShuffle) return { ...q };
     const order = shuffle(q.options.map((_, i) => i));
@@ -101,6 +151,36 @@
     store.set('mistakes', [...m]);
   }
   const mistakes = () => store.get('mistakes', []).filter((id) => POOL[id]);
+
+  // Log jawaban per soal: [id, benar(1)/salah(0), tanggal]. Statistik per tipe dihitung dari sini,
+  // jadi tetap akurat walau aturan pelabelan tipe diubah.
+  function logAnswers(pairs) {
+    const log = store.get('alog', []);
+    const d = dayKey();
+    pairs.forEach(([id, ok]) => { if (POOL[id]) log.push([id, ok ? 1 : 0, d]); });
+    store.set('alog', log.slice(-3000));
+  }
+  const MIN_ATTEMPTS = 3; // tipe dengan jawaban lebih sedikit belum dinilai
+  const RECENT = 10; // kelemahan dinilai dari 10 jawaban terakhir, supaya kemajuan terlihat
+  function skillStats() {
+    const st = {};
+    store.get('alog', []).forEach(([id, ok]) => {
+      const q = POOL[id]; if (!q || !q.skill) return;
+      const s = st[q.skill] || (st[q.skill] = { c: 0, t: 0, recent: [] });
+      s.c += ok; s.t++; s.recent.push(ok);
+    });
+    Object.values(st).forEach((s) => {
+      s.recent = s.recent.slice(-RECENT);
+      s.recentAcc = Math.round((s.recent.reduce((a, b) => a + b, 0) / s.recent.length) * 100);
+      s.acc = Math.round((s.c / s.t) * 100);
+    });
+    return st;
+  }
+  // Tipe terlemah (akurasi terbaru < 80%) dengan data yang cukup
+  const weakest = (n = 3, st = skillStats()) => Object.entries(st)
+    .filter(([k, s]) => SKILLS[k] && s.t >= MIN_ATTEMPTS && s.recentAcc < 80)
+    .sort((a, b) => a[1].recentAcc - b[1].recentAcc || b[1].t - a[1].t)
+    .slice(0, n);
   const knownWords = () => new Set(store.get('known', []));
 
   /* ───────── Text-to-speech (Listening) ───────── */
@@ -197,7 +277,10 @@
     stopCd(); TTS.stop();
     S.done = true; S.timeUp = timeUp; S.end = Date.now();
     S.correct = S.items.reduce((n, q, i) => n + (S.answers[i] === q.answer ? 1 : 0), 0);
-    if (S.mode === 'sim') S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
+    if (S.mode === 'sim') {
+      S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
+      logAnswers(S.items.map((q, i) => [q.id, S.answers[i] === q.answer])); // latihan sudah dicatat per jawaban
+    }
     addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: S.items.length, secs: Math.round((S.end - S.start) / 1000), date: S.end });
     if (S.fullTest && FT) {
       FT.sessions[S.section] = S;
@@ -346,6 +429,13 @@
           <div class="stat"><span class="num">${known}/${D.vocab.length}</span><span class="lbl">kosakata dihafal</span></div>
         </div>
       </section>
+      ${(() => { const w = weakest(1)[0]; if (!w) return ''; const [k, s] = w; return `<div class="card focus-home">
+        <div class="row"><div><div class="eyebrow">Titik terlemahmu saat ini</div>
+          <b>${esc(SKILLS[k].label)}</b> <span class="muted small">(${SECTION_LABEL[SKILLS[k].sec]}, ${s.recentAcc}% benar)</span></div>
+          <span class="spacer"></span>
+          <button class="btn sm" data-act="skill-practice:${k}">Latihan tipe ini</button>
+          <a class="btn ghost sm" href="#/progress">Lihat analisis</a></div>
+        <p class="small" style="margin:8px 0 0">${esc(SKILLS[k].tip)}</p></div>`; })()}
 
       <h2>Pilih bagian</h2>
       <div class="grid cols-3" style="margin-bottom:28px">
@@ -687,6 +777,7 @@
     if (S.revealed[i]) return;
     S.answers[i] = k; S.revealed[i] = true;
     markMistake(S.items[i].id, k === S.items[i].answer);
+    logAnswers([[S.items[i].id, k === S.items[i].answer]]);
     render(true);
   }
   function move(delta) {
@@ -746,6 +837,7 @@
           ${mistakes().length ? `<button class="btn soft" data-act="review-mistakes">Bank kesalahan (${mistakes().length})</button>` : ''}
         </div>
       </div>
+      ${sessionSkillHtml()}
       ${audios.length ? `<div class="card" style="margin-bottom:18px"><h3>Transkrip audio</h3>${audios.map((a) => `<div><b>${esc(a.title)}</b>${transcriptHtml(a)}</div>`).join('')}</div>` : ''}
       <div class="card">
         <div class="row" style="margin-bottom:6px"><h3 style="margin:0">Pembahasan</h3><span class="spacer"></span>
@@ -947,6 +1039,7 @@
             <div class="bar-labels">${last12.map((e) => `<span>${SECTION_LABEL[e.section].slice(0, 3)}</span>`).join('')}</div>` : '<p class="empty">Belum ada sesi.</p>'}
         </div>
       </div>
+      ${skillAnalysisHtml()}
       <div class="card" style="margin-bottom:16px">
         <h3>Per bagian</h3>
         <div class="table-wrap"><table class="table"><tr><th>Bagian</th><th>Sesi</th><th>Rata-rata</th><th>Terbaik</th><th>Terakhir</th></tr>${rows}</table></div>
@@ -966,6 +1059,62 @@
       </div>` };
   }
   let resetConfirm = false;
+
+  /* ───────── Analisis kelemahan per tipe soal ───────── */
+  const accClass = (p) => (p >= 80 ? 'ok' : p >= 60 ? 'mid' : 'bad');
+  function skillAnalysisHtml() {
+    const st = skillStats();
+    const weak = weakest(3, st);
+    const totalLogged = Object.values(st).reduce((n, s) => n + s.t, 0);
+    if (!totalLogged) {
+      return `<div class="card" style="margin-bottom:16px"><h3>Analisis kelemahan per tipe soal</h3>
+        <p class="muted" style="margin:0">Belum ada data. Kerjakan latihan atau simulasi Structure, Reading, atau Listening; setiap jawaban akan dikelompokkan per tipe soal di sini.</p></div>`;
+    }
+    const sectionBlock = (sec) => {
+      const keys = Object.keys(SKILLS).filter((k) => SKILLS[k].sec === sec);
+      const tried = keys.filter((k) => st[k]).sort((a, b) => st[a].recentAcc - st[b].recentAcc);
+      const untried = keys.filter((k) => !st[k]);
+      return `<div class="card flat">
+        <h4 style="margin-bottom:10px">${SECTION_LABEL[sec]}</h4>
+        ${tried.map((k) => { const s = st[k]; const enough = s.t >= MIN_ATTEMPTS; return `<div class="skill-row">
+          <div class="skill-name">${esc(SKILLS[k].label)}</div>
+          <div class="skill-bar ${enough ? accClass(s.recentAcc) : 'few'}"><span style="width:${Math.max(s.recentAcc, 3)}%"></span></div>
+          <div class="skill-num" title="Akurasi ${Math.min(s.t, RECENT)} jawaban terakhir · total ${s.c}/${s.t}">${enough ? `${s.recentAcc}%` : '<span class="muted">sedikit</span>'} <span class="muted small">${s.c}/${s.t}</span></div>
+          <button class="btn ghost sm" data-act="skill-practice:${k}">Latih</button></div>`; }).join('')}
+        ${untried.length ? `<p class="muted small" style="margin:8px 0 0">Belum dicoba: ${untried.map((k) => esc(SKILLS[k].label)).join(', ')}</p>` : ''}
+      </div>`;
+    };
+    return `<div class="card" style="margin-bottom:16px">
+      <div class="row" style="margin-bottom:6px"><h3 style="margin:0">Analisis kelemahan per tipe soal</h3><span class="spacer"></span><span class="muted small">dari ${totalLogged} jawaban</span></div>
+      ${weak.length ? `<div class="focus-list">
+        <div class="eyebrow" style="margin-bottom:8px">Fokus berikutnya</div>
+        ${weak.map(([k, s], idx) => `<div class="focus-item">
+          <div class="row"><b>${idx + 1}. ${esc(SKILLS[k].label)}</b><span class="pill">${SECTION_LABEL[SKILLS[k].sec]}</span><span class="pill bad">${s.recentAcc}% benar</span><span class="spacer"></span>
+            <button class="btn sm" data-act="skill-practice:${k}">Latihan tipe ini</button></div>
+          <p class="small" style="margin:6px 0 0">${esc(SKILLS[k].tip)}</p></div>`).join('')}
+      </div>` : `<p class="callout" style="margin:10px 0">${Object.values(st).some((s) => s.t >= MIN_ATTEMPTS) ? 'Tidak ada tipe soal dengan akurasi di bawah 80%. Pertahankan, dan coba tipe yang belum dikerjakan.' : `Kerjakan lebih banyak soal: tiap tipe dinilai setelah minimal ${MIN_ATTEMPTS} jawaban.`}</p>`}
+      <div class="grid cols-3" style="margin-top:14px">${FT_ORDER.map(sectionBlock).join('')}</div>
+      <p class="muted small" style="margin:12px 0 0">Persentase dihitung dari ${RECENT} jawaban terakhir per tipe, supaya kemajuanmu langsung terlihat. Angka kecil di sebelahnya adalah total benar/dijawab sepanjang waktu.</p>
+    </div>`;
+  }
+  // Rincian per tipe untuk satu sesi (halaman hasil)
+  function sessionSkillHtml() {
+    const g = {};
+    S.items.forEach((q, i) => {
+      if (!q.skill || !SKILLS[q.skill]) return;
+      const s = g[q.skill] || (g[q.skill] = { c: 0, t: 0 });
+      s.t++; if (S.answers[i] === q.answer) s.c++;
+    });
+    const keys = Object.keys(g).sort((a, b) => g[a].c / g[a].t - g[b].c / g[b].t);
+    if (keys.length < 2) return '';
+    return `<div class="card" style="margin-bottom:18px"><h3>Per tipe soal</h3>
+      ${keys.map((k) => { const s = g[k]; const p = pct(s.c, s.t); return `<div class="skill-row">
+        <div class="skill-name">${esc(SKILLS[k].label)}</div>
+        <div class="skill-bar ${accClass(p)}"><span style="width:${Math.max(p, 3)}%"></span></div>
+        <div class="skill-num">${s.c}/${s.t}</div>
+        ${s.c < s.t ? `<button class="btn ghost sm" data-act="skill-practice:${k}">Latih</button>` : '<span></span>'}</div>`; }).join('')}
+      <p class="muted small" style="margin:10px 0 0">Analisis lengkap dari semua latihanmu ada di halaman <a href="#/progress">Progres</a>.</p></div>`;
+  }
 
   /* ───────── View: Tes simulasi lengkap ───────── */
   function viewFullTest() {
@@ -1104,6 +1253,19 @@
     const items = ids.map((id) => POOL[id]).sort((a, b) => order[a.section] - order[b.section] || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
     startSession({ section: 'review', mode: 'practice', title: `Bank kesalahan (${items.length} soal)`, items, back: '#/' });
   }
+  // 10 soal satu tipe: yang terakhir salah dulu, lalu yang belum pernah dicoba, lalu yang sudah benar
+  function startSkill(skill, back) {
+    const sk = SKILLS[skill];
+    if (!sk) return;
+    const last = {};
+    store.get('alog', []).forEach(([id, ok]) => { last[id] = ok; });
+    const rank = (q) => (last[q.id] === 0 ? 0 : last[q.id] === undefined ? 1 : 2);
+    const pool = shuffle(Object.values(POOL).filter((q) => q.skill === skill)).sort((a, b) => rank(a) - rank(b));
+    if (!pool.length) return;
+    const order = { structure: 0, listening: 1, reading: 2 };
+    const items = pool.slice(0, 10).sort((a, b) => (order[a.section] - order[b.section]) || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
+    startSession({ section: sk.sec, mode: 'practice', title: `Latihan tipe: ${sk.label}`, items, back: back || '#/progress' });
+  }
 
   /* ───────── Events ───────── */
   app.addEventListener('click', (e) => {
@@ -1119,6 +1281,7 @@
       case 'start-listening-a': return startListening('A', 'practice');
       case 'sim-listening': return startListening(null, 'sim');
       case 'review-mistakes': return startReview();
+      case 'skill-practice': return startSkill(arg, location.hash === '#/result' ? (S?.back || '#/progress') : location.hash || '#/');
 
       case 'start-full': FT = { stage: 0, sessions: {}, start: Date.now() }; return go('#/fulltest');
       case 'ft-next': if (FT && FT.stage < FT_ORDER.length) startFullTestSection(); return;
@@ -1215,7 +1378,7 @@
       }
 
       case 'export': {
-        const data = { history: store.get('history', []), known: store.get('known', []), mistakes: store.get('mistakes', []), days: store.get('days', []) };
+        const data = { history: store.get('history', []), known: store.get('known', []), mistakes: store.get('mistakes', []), days: store.get('days', []), alog: store.get('alog', []) };
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
         a.download = `toefl-progress-${dayKey()}.json`; a.click();

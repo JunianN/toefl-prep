@@ -12,6 +12,7 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 - **Bank kesalahan**: soal yang salah bisa diulang.
 - **Tes simulasi lengkap**: Listening → Structure → Reading berurutan, lalu satu skor total ITP lengkap dengan rentang perkiraan dan level CEFR.
 - **Estimasi skor**: tabel konversi raw score bergaya ITP (bukan tabel resmi ETS) plus rentang ketidakpastian.
+- **Analisis kelemahan per tipe soal**: setiap jawaban dikelompokkan ke 21 tipe (mis. inversi, parallel structure, inferensi, makna tersirat). Halaman Progres menampilkan akurasi per tipe, 3 titik terlemah beserta tips, dan tombol latihan khusus tipe itu.
 - **Progres**: riwayat, streak harian, dan tren skor tes lengkap. Semua tersimpan di `localStorage`.
 - Mode gelap, responsif, pintasan keyboard (`A`–`D`, `Enter`).
 
@@ -23,6 +24,7 @@ Untuk online gratis: push ke GitHub, lalu aktifkan **Settings → Pages → Depl
 ## Menambah soal
 Semua soal ada di [`js/data.js`](js/data.js). Tambahkan objek baru ke array yang sesuai dengan `id` unik.
 `answer` adalah indeks opsi yang benar (0 = opsi pertama). Opsi diacak otomatis, jadi jangan sebut huruf A/B/C/D di `explain`.
+Soal Structure butuh field `skill` (daftar kuncinya ada di `SKILLS` dalam `js/app.js`); tipe soal Reading dan Listening dideteksi otomatis dari kalimat pertanyaannya.
 
 ## Struktur
 ```
