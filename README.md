@@ -27,6 +27,14 @@ Semua soal ada di [`js/data.js`](js/data.js). Tambahkan objek baru ke array yang
 `answer` adalah indeks opsi yang benar (0 = opsi pertama). Opsi diacak otomatis, jadi jangan sebut huruf A/B/C/D di `explain`.
 Soal Structure butuh field `skill` (daftar kuncinya ada di `SKILLS` dalam `js/app.js`); tipe soal Reading dan Listening dideteksi otomatis dari kalimat pertanyaannya.
 
+## Menguji
+Tanpa dependensi tambahan:
+```
+node tests/check-data.js   cek bank soal (id, opsi, kunci, paragraf, tipe); jalankan setiap kali mengubah data.js
+node tests/e2e.mjs         uji situs di headless Chrome, ±15 detik (butuh Node 22+ dan Chrome)
+```
+`check-data.js` juga menampilkan jumlah soal per tipe dan seberapa sering kunci adalah opsi terpanjang. Uji browser memakai suara tiruan, jadi suara Listening asli tetap perlu didengarkan sendiri.
+
 ## Struktur
 ```
 index.html      kerangka halaman
@@ -34,5 +42,6 @@ css/style.css   tampilan (tema terang/gelap)
 js/data.js      bank soal, kosakata, prompt writing
 js/app.js       routing, mesin kuis, TTS, progres
 sw.js           service worker (offline)
+tests/          uji data soal dan uji browser
 manifest.webmanifest, icons/   data aplikasi PWA
 ```
