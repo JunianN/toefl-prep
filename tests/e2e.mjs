@@ -87,8 +87,14 @@ await send('Page.enable'); await send('Runtime.enable'); await send('Network.ena
 await send('Page.addScriptToEvaluateOnNewDocument', { source: `
   window.__said = [];
   window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
-  speechSynthesis.getVoices = () => ['David', 'Mark', 'Zira'].map((n) => ({ name: 'Microsoft ' + n, lang: 'en-US' }));
-  speechSynthesis.speak = (u) => { window.__said.push(u.text); setTimeout(() => u.onend && u.onend(), 5); };
+  window.__voices = ['David', 'Mark', 'Zira'].map((n) => ({ name: 'Microsoft ' + n, lang: 'en-US' }));
+  window.__tts = 'ok'; // 'ok', 'error' (ditolak perangkat), atau 'silent' (tidak ada kabar sama sekali)
+  speechSynthesis.getVoices = () => [...window.__voices];
+  speechSynthesis.speak = (u) => {
+    window.__said.push({ text: u.text, voice: u.voice?.name, pitch: u.pitch });
+    if (window.__tts === 'ok') setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5);
+    if (window.__tts === 'error') setTimeout(() => u.onerror?.({ error: 'not-allowed' }), 5);
+  };
   speechSynthesis.cancel = () => {};
   window.__key = () => {
     const D = window.TOEFL_DATA;
@@ -197,6 +203,63 @@ await test('tes lengkap: semua benar = skor maksimum', async () => {
   eq(h.correct, h.total, 'jumlah benar'); eq(h.score, 677, 'skor total');
 });
 
+/* ── HP ── */
+const phone = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+const desktop = () => send('Emulation.clearDeviceMetricsOverride');
+
+await test('HP: tidak ada halaman yang melebar, menu aktif selalu terlihat', async () => {
+  for (const w of [320, 360, 412]) {
+    await phone(w, 640);
+    for (const r of ['', 'structure', 'reading', 'listening', 'vocab', 'writing', 'fulltest', 'progress']) {
+      await go('#/' + r);
+      ok(await ev(`document.documentElement.scrollWidth <= ${w}`), `#/${r} melebar di layar ${w}px`);
+      ok(await ev(`(() => { const a = document.querySelector('.nav .active').getBoundingClientRect(), n = document.querySelector('.nav').getBoundingClientRect(); return a.left >= n.left - 1 && a.right <= n.right + 1; })()`), `menu #/${r} tidak terlihat di layar ${w}px`);
+    }
+  }
+});
+
+await test('HP: semua pilihan terlihat selama hitungan mundur Listening', async () => {
+  await phone(360, 640);
+  await go('#/listening'); await click('[data-act="sim-listening"]'); await until(`document.querySelector('.exam-msg')`);
+  for (let i = 1, n = await total(); i <= n; i++) {
+    await until(`document.querySelector('.quiz-meta .pill')?.innerText.startsWith('Soal ${i}/') && document.querySelector('#cd')`, `soal ${i}`);
+    const bottom = await ev(`Math.round([...document.querySelectorAll('.opt')].at(-1).getBoundingClientRect().bottom)`);
+    ok(bottom <= 640, `soal ${i}: pilihan terakhir di ${bottom}px, layar hanya 640px`);
+    await click('[data-act="next"]');
+  }
+});
+
+await test('suara dipilih dengan benar di Windows, iPhone, dan Android', async () => {
+  const v = (lang, ...names) => names.map((name) => ({ name, lang }));
+  const cases = {
+    Windows: [v('en-US', 'Microsoft David', 'Microsoft Mark', 'Microsoft Zira'), ['Microsoft Zira', 'Microsoft David', 'Microsoft Mark'], [1, 1, 1]],
+    iPhone: [[...v('en-US', 'Albert', 'Bad News', 'Fred', 'Samantha', 'Zarvox'), ...v('en-AU', 'Karen'), ...v('en-GB', 'Daniel'), ...v('id-ID', 'Damayanti')], ['Samantha', 'Daniel', 'Daniel'], [1, 1, 1]],
+    'Android satu suara': [[...v('en_US', 'English United States'), ...v('id_ID', 'Indonesian Indonesia')], Array(3).fill('English United States'), [1.25, 0.75, 1]],
+    'Android beberapa aksen': [[...v('en_AU', 'English Australia'), ...v('en_US', 'English United States'), ...v('en_GB', 'English United Kingdom')], ['English United States', 'English Australia', 'English United Kingdom'], [1.25, 0.75, 1]]
+  };
+  await go('#/listening');
+  for (const [name, [voices, want, pitch]] of Object.entries(cases)) {
+    await ev(`window.__voices = ${JSON.stringify(voices)}; speechSynthesis.onvoiceschanged(); window.__said = []; 0`);
+    await click('[data-act="voice-test"]'); await until(`document.getElementById('voiceBtn').innerText.includes('Tes suara')`);
+    const first = await ev(`["I'm the woman", "I'm the man", 'I am the narrator'].map((t) => __said.find((s) => s.text.includes(t)))`);
+    eq(first.map((s) => s.voice), want, name); eq(first.map((s) => s.pitch), pitch, name + ' (pitch)');
+  }
+  await ev(`window.__voices = [{ name: 'Indonesian Indonesia', lang: 'id_ID' }]; speechSynthesis.onvoiceschanged(); 0`);
+  ok((await text('#voiceMsg')).includes('belum punya suara bahasa Inggris'), 'peringatan tanpa suara Inggris');
+});
+
+await test('suara gagal: ujian berhenti menunggu, lalu bisa dilanjutkan', async () => {
+  for (const mode of ['error', 'silent']) {
+    await go('#/listening'); await ev(`window.__tts = '${mode}'; 0`);
+    await click('[data-act="sim-listening"]');
+    await until(`document.querySelector('[data-act="exam-resume"]')`, `ujian berhenti (${mode})`, 9000);
+    await sleep(300); ok((await text('.quiz-meta .pill')).startsWith('Soal 1/'), 'soal tidak boleh lewat');
+    await ev(`window.__tts = 'ok'; 0`); await click('[data-act="exam-resume"]');
+    await until(`document.querySelector('#cd')`, 'ujian lanjut');
+  }
+});
+
+await desktop();
 await test('kosakata: ulasan harian dan jadwal kotak', async () => {
   await go('#/vocab');
   for (let i = 0; i < 10; i++) await click(i ? '[data-act="vknown"]' : '[data-act="vunknown"]');

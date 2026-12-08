@@ -281,3 +281,45 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); 
 .deck-switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
 .deck-switch button { border: none; background: transparent; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: .88rem; color: var(--muted); }
 .deck-switch button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+
+/* ───────── HP dan layar sentuh ───────── */
+.for-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .for-keys { display: none; }
+  .for-touch { display: inline; }
+  .qnav > :only-child, .qnav > .for-keys + * { margin-left: auto; }
+  .btn.sm, .nav a, .tabs button, .deck-switch button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .icon-btn, .palette-grid button { width: 44px; height: 44px; }
+  select { min-height: 44px; font-size: 16px; } /* di bawah 16px, iPhone memperbesar halaman saat disentuh */
+  label.small:has(input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+}
+[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  /* Ujian Listening: pemutar diringkas supaya semua pilihan jawaban terlihat selama hitungan mundur */
+  .exam .ctx { padding: 10px 14px; max-height: none; }
+  .exam .ctx > :not(.player) { display: none; }
+  .exam .player { margin: 0; padding: 0; background: none; gap: 12px; }
+  .exam .player .play-btn { width: 38px; height: 38px; font-size: 1rem; }
+  .exam .player .muted { display: none; }
+  .exam .quiz-grid { gap: 10px; }
+  .exam .kbd-hint { display: none; }
+  .exam .exam-msg { font-size: .98rem; padding: 10px 14px; }
+  .exam .options { gap: 7px; }
+  .exam .opt { padding-top: 9px; padding-bottom: 9px; line-height: 1.35; }
+  .exam .quiz-bar h2, .exam .qtype, .exam.ph-answer .ctx { display: none; }
+  .exam .quiz-bar { align-items: center; flex-wrap: nowrap; }
+  .exam .qnav { margin-top: 12px; }
+}
+@media (max-width: 560px) {
+  main.container { padding-top: 20px; }
+  .nav { -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 28px), transparent); }
+  .nav::after { content: ''; flex: 0 0 20px; }
+  .nav a { padding-left: 10px; padding-right: 10px; }
+  .grid.cols-4 { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tabs { display: flex; flex-wrap: nowrap; }
+  .tabs button { flex: 1; padding: 7px 6px; font-size: .9rem; white-space: nowrap; }
+  .flash-actions { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .flash-actions [data-act=vunknown], .flash-actions [data-act=vknown] { grid-column: span 3; order: -1; padding-left: 8px; padding-right: 8px; }
+  .flash-actions [data-act=vprev], .flash-actions [data-act=vsay], .flash-actions [data-act=vnext] { grid-column: span 2; padding-left: 8px; padding-right: 8px; }
+}

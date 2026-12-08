@@ -5,7 +5,7 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 ## Fitur
 - **Structure & Written Expression**: sentence completion dan error identification gaya TOEFL ITP.
 - **Reading**: passage akademik; paragraf yang dirujuk soal disorot otomatis.
-- **Listening** format ITP: Part A (dialog pendek dan idiom), Part B (percakapan), Part C (kuliah), dibacakan lewat text-to-speech browser. Simulasinya meniru ujian asli: audio otomatis sekali, pertanyaan dibacakan narator, jeda 12 detik, tanpa kembali.
+- **Listening** format ITP: Part A (dialog pendek dan idiom), Part B (percakapan), Part C (kuliah), dibacakan lewat text-to-speech browser. Simulasinya meniru ujian asli: audio otomatis sekali, pertanyaan dibacakan narator, jeda 12 detik, tanpa kembali. Ada tombol **Tes suara**, dan simulasi berhenti menunggu kalau suara perangkat gagal.
 - **Kosakata**: flashcard 40 kata akademik dengan pengulangan berjadwal (sistem kotak Leitner: kartu muncul lagi setelah 1, 3, 7, 14, lalu 30 hari; maksimal 10 kata baru per hari), plus kuis sinonim.
 - **Writing**: prompt Academic Discussion dan esai, timer, penghitung kata, draf tersimpan otomatis, checklist.
 - **Mode Latihan** (pembahasan langsung; soal yang dilewati tidak dihitung salah) dan **Mode Simulasi** (berwaktu, nilai di akhir).
@@ -31,7 +31,7 @@ Soal Structure butuh field `skill` (daftar kuncinya ada di `SKILLS` dalam `js/ap
 Tanpa dependensi tambahan:
 ```
 node tests/check-data.js   cek bank soal (id, opsi, kunci, paragraf, tipe); jalankan setiap kali mengubah data.js
-node tests/e2e.mjs         uji situs di headless Chrome, ±15 detik (butuh Node 22+ dan Chrome)
+node tests/e2e.mjs         uji situs di headless Chrome, ±35 detik, termasuk ukuran layar HP (butuh Node 22+ dan Chrome)
 ```
 `check-data.js` juga menampilkan jumlah soal per tipe dan seberapa sering kunci adalah opsi terpanjang. Uji browser memakai suara tiruan, jadi suara Listening asli tetap perlu didengarkan sendiri.
 

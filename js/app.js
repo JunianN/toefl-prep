@@ -215,64 +215,146 @@
   }
 
   /* ───────── Text-to-speech (Listening) ───────── */
+  const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|eddy|flo|fred|good news|grandma|grandpa|hysterical|jester|junior|kathy|organ|pipe organ|princess|ralph|reed|rocko|sandy|shelley|superstar|trinoids|whisper|wobble|zarvox)\b/i;
+  const FEMALE = /female|\b(zira|aria|jenny|michelle|samantha|susan|karen|moira|tessa|victoria|fiona|serena|ava|allison|libby|sonia|hazel|emma|nicky|catherine|martha|google us english)\b/i;
+  const MALE = /male|\b(david|mark|guy|ryan|christopher|eric|daniel|alex|james|tom|andrew|brian|george|aaron|arthur|gordon|rishi|oliver)\b/i;
+  const genderOf = (v) => (FEMALE.test(v.name) ? 'W' : MALE.test(v.name) ? 'M' : '');
+  const START_MS = 6000; // suara harus mulai terdengar dalam waktu ini
   const TTS = {
     supported: 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window,
     voices: [], token: 0, playing: false, currentId: null, line: -1,
+    failed: false, // pemutaran terakhir tidak mengeluarkan suara
+    noEnglish: false, // perangkat punya suara, tapi tidak ada yang berbahasa Inggris
     load() {
       if (!this.supported) return;
       const all = speechSynthesis.getVoices();
-      this.voices = all.filter((v) => /^en[-_]/i.test(v.lang));
-      const us = this.voices.filter((v) => /en[-_]US/i.test(v.lang));
-      const base = us.length ? us : this.voices;
-      const female = /female|zira|aria|jenny|michelle|samantha|susan|karen|moira|tessa|victoria|fiona|serena|ava|allison|libby|sonia|hazel|emma|google us english/i;
-      const male = /(^|[^e])male|david|mark|guy|ryan|christopher|eric|daniel|alex|fred|james|tom|andrew|brian|george|google uk english male/i;
-      this.voiceW = base.find((v) => female.test(v.name)) || base[0] || null;
-      this.voiceM = base.find((v) => male.test(v.name) && !female.test(v.name) && v !== this.voiceW) || base.find((v) => v !== this.voiceW) || this.voiceW;
+      const en = all.filter((v) => /^en([-_]|$)/i.test(v.lang));
+      this.noEnglish = all.length > 0 && !en.length;
+      // iPhone/Mac punya banyak suara "lucu" berbahasa Inggris yang tidak layak untuk latihan
+      const serious = en.filter((v) => !NOVELTY.test(v.name));
+      const isUS = (v) => /en[-_]US/i.test(v.lang);
+      this.voices = (serious.length ? serious : en).sort((a, b) => isUS(b) - isUS(a));
+      const pick = (g, ...used) => this.voices.find((v) => !used.includes(v) && genderOf(v) === g);
+      this.voiceW = pick('W') || pick('') || this.voices[0] || null;
+      this.voiceM = pick('M', this.voiceW) || pick('', this.voiceW) || this.voiceW;
       // Narator (pembaca pertanyaan): suara ketiga bila ada, selain itu pakai suara pria
-      this.voiceN = base.find((v) => v !== this.voiceW && v !== this.voiceM && !female.test(v.name))
-        || this.voices.find((v) => v !== this.voiceW && v !== this.voiceM && !female.test(v.name)) || this.voiceM;
+      this.voiceN = pick('M', this.voiceW, this.voiceM) || pick('', this.voiceW, this.voiceM) || this.voiceM;
+    },
+    // Banyak HP Android tidak menyebut pria/wanita di nama suaranya, atau hanya punya satu suara.
+    // Kalau suaranya tidak pasti cocok dengan pembicaranya, bedakan lewat pitch.
+    pitchFor(sp) {
+      const v = sp === 'W' ? this.voiceW : sp === 'N' ? this.voiceN : this.voiceM;
+      if (sp === 'N') return 1;
+      return v && genderOf(v) === sp ? 1 : sp === 'W' ? 1.25 : 0.75;
     },
     split(text) { return text.match(/[^.!?]+[.!?]+["”']?|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) || [text]; },
-    play(id, script, rate, onUpdate, onDone) {
+    play(id, script, rate, onUpdate, onDone, onFail) {
       if (!this.supported) return;
       this.stop();
       if (!this.voices.length) this.load();
       const queue = [];
       script.forEach((line, li) => this.split(line.t).forEach((s) => queue.push({ s, sp: line.s, li })));
       const token = ++this.token;
-      this.playing = true; this.currentId = id;
-      let i = 0;
+      this.playing = true; this.currentId = id; this.failed = false;
+      let i = 0, heard = false, misses = 0;
+      const fail = () => { this.stop(); this.failed = true; onUpdate && onUpdate(); onFail && onFail(); };
       const next = () => {
         if (token !== this.token) return;
         if (i >= queue.length) { this.playing = false; this.line = -1; this.currentId = null; onUpdate && onUpdate(); onDone && onDone(); return; }
         const { s, sp, li } = queue[i++];
         const u = new SpeechSynthesisUtterance(s);
+        this.current = u; // tanpa referensi ini, sebagian browser membuang objeknya dan onend tidak pernah datang
         const v = sp === 'W' ? this.voiceW : sp === 'N' ? this.voiceN : this.voiceM;
-        if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
-        u.rate = rate;
-        // Jika hanya ada satu suara, bedakan pembicara lewat pitch
-        u.pitch = this.voiceW === this.voiceM ? (sp === 'W' ? 1.25 : sp === 'N' ? 1 : 0.8) : 1;
-        u.onend = next; u.onerror = next;
+        if (v) { u.voice = v; u.lang = v.lang.replace('_', '-'); } else u.lang = 'en-US';
+        u.rate = rate; u.pitch = this.pitchFor(sp);
+        let over = false, started = false;
+        const end = (ok) => {
+          if (over) return;
+          over = true; clearTimeout(this.watch);
+          if (token !== this.token) return;
+          if (ok) { heard = true; misses = 0; return next(); }
+          // Belum ada suara sama sekali, atau dua kalimat berturut-turut gagal: berhenti, jangan lanjut dalam diam
+          if (!heard || ++misses >= 2) return fail();
+          next();
+        };
+        // Sebagian HP tidak mengirim onend/onerror. Batas waktunya longgar, dan tidak dihitung saat layar tertutup.
+        const guard = (ms, check) => { clearTimeout(this.watch); this.watch = setTimeout(() => {
+          if (over || token !== this.token) return;
+          if (document.hidden) return guard(ms, check);
+          check();
+        }, ms); };
+        const maxMs = 5000 + (s.split(' ').length * 900) / rate;
+        u.onstart = () => { started = true; if (!over) guard(maxMs, () => { over = true; speechSynthesis.cancel(); heard = true; next(); }); };
+        u.onend = () => end(true);
+        u.onerror = () => end(started && !document.hidden);
+        guard(START_MS, () => end(false));
         this.line = li; onUpdate && onUpdate();
         speechSynthesis.speak(u);
       };
       next();
     },
     stop() {
-      this.token++;
+      this.token++; clearTimeout(this.watch);
       const wasPlaying = this.playing;
       this.playing = false; this.currentId = null; this.line = -1;
-      if (this.supported && (wasPlaying || speechSynthesis.speaking)) speechSynthesis.cancel();
+      if (this.supported && (wasPlaying || speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
     },
     say(text) {
       if (!this.supported) return;
       this.stop(); if (!this.voices.length) this.load();
       const u = new SpeechSynthesisUtterance(text);
-      if (this.voiceW) { u.voice = this.voiceW; u.lang = this.voiceW.lang; } else u.lang = 'en-US';
-      u.rate = 0.9; speechSynthesis.speak(u);
+      if (this.voiceW) { u.voice = this.voiceW; u.lang = this.voiceW.lang.replace('_', '-'); } else u.lang = 'en-US';
+      this.current = u; u.rate = 0.9; speechSynthesis.speak(u);
     }
   };
-  if (TTS.supported) { TTS.load(); speechSynthesis.onvoiceschanged = () => TTS.load(); }
+  if (TTS.supported) {
+    TTS.load(); speechSynthesis.onvoiceschanged = () => { TTS.load(); updateVoiceTest(); };
+    // iPhone/iPad hanya mengizinkan suara yang dimulai langsung dari ketukan. Ketukan pertama membuka izinnya,
+    // supaya audio otomatis di mode ujian ikut jalan.
+    if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)) {
+      document.addEventListener('click', () => { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }, { once: true, capture: true });
+    }
+  }
+
+  // Tes suara: satu kalimat per pembicara, supaya masalah ketahuan sebelum simulasi dimulai
+  const VOICE_TEST = [{ s: 'W', t: "Hi, I'm the woman in the conversations." }, { s: 'M', t: "And I'm the man. Can you hear the difference?" }, { s: 'N', t: 'I am the narrator. I will read the questions.' }];
+  const NO_SOUND = 'Suara tidak keluar. Cek volume media dan mode senyap, lalu coba lagi. Kalau tetap diam, buka situs ini langsung di Chrome (Android) atau Safari (iPhone), bukan dari dalam aplikasi lain.';
+  const rateSelect = () => `<label class="small muted">Kecepatan
+        <select id="rateSel" data-change="rate">
+          ${[[0.8, 'Lambat'], [0.95, 'Normal'], [1.1, 'Cepat']].map(([v, l]) => `<option value="${v}" ${store.get('rate', 0.95) === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>`;
+  function voiceTestHtml() {
+    if (!TTS.supported) return '';
+    return `<div class="card voice-test" style="margin-bottom:16px">
+      <div class="row"><button class="btn soft" id="voiceBtn" data-act="voice-test">🔊 Tes suara</button>
+        <span class="pill" data-sp="0">Wanita</span><span class="pill" data-sp="1">Pria</span><span class="pill" data-sp="2">Narator</span>
+        <span class="spacer"></span>${rateSelect()}</div>
+      <p class="small muted" id="voiceMsg" style="margin:10px 0 0" role="status"></p></div>`;
+  }
+  function updateVoiceTest() {
+    const msg = document.getElementById('voiceMsg');
+    if (!msg) return;
+    const on = TTS.playing && TTS.currentId === 'voice-test';
+    document.getElementById('voiceBtn').textContent = on ? '■ Hentikan' : '🔊 Tes suara';
+    document.querySelectorAll('.voice-test [data-sp]').forEach((p) => p.classList.toggle('accent', on && +p.dataset.sp === TTS.line));
+    msg.classList.toggle('warn-text', TTS.noEnglish || TTS.failed);
+    const names = [...new Set([TTS.voiceW, TTS.voiceM, TTS.voiceN].filter(Boolean).map((v) => v.name))];
+    msg.textContent = TTS.failed ? NO_SOUND
+      : TTS.noEnglish ? 'Perangkat ini belum punya suara bahasa Inggris. Di Android: Setelan → cari "text-to-speech" → Google → pasang data suara English (US), lalu buka ulang situs ini.'
+      : names.length === 1 ? `Hanya ada satu suara bahasa Inggris di perangkat ini (${names[0]}), jadi pembicara dibedakan lewat tinggi nada.`
+      : names.length ? `Suara yang dipakai: ${names.join(', ')}.` : 'Tekan untuk memastikan suaranya terdengar sebelum mulai.';
+  }
+
+  // Layar jangan mati selama audio atau simulasi; di HP, layar mati berarti suara berhenti
+  let wake = null, wantWake = false;
+  async function keepAwake(on) {
+    wantWake = on;
+    if (!('wakeLock' in navigator)) return;
+    if (!on) { const w = wake; wake = null; w?.release().catch(() => {}); return; }
+    if ((wake && !wake.released) || document.hidden) return;
+    try { const w = await navigator.wakeLock.request('screen'); if (!wantWake || (wake && !wake.released)) w.release().catch(() => {}); else wake = w; } catch { /* misalnya mode hemat baterai */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && wantWake) keepAwake(true); });
 
   /* ───────── Quiz session ───────── */
   let S = null;
@@ -355,22 +437,29 @@
   const ANSWER_SECS = 12; // ITP memberi sekitar 12 detik per soal
   let cdTimer = null;
   function stopCd() { if (cdTimer) { clearInterval(cdTimer); cdTimer = null; } }
-  const examPlay = (id, script, then) => TTS.play(id, script, store.get('rate', 0.95), updatePlayer, then);
+  // Kalau suara gagal, ujian berhenti dan menunggu ketukan; jangan biarkan soal lewat dalam diam
+  const examPlay = (i, id, script, then, at) => TTS.play(id, script, store.get('rate', 0.95), updatePlayer, then, () => {
+    if (!isCurrent(i)) return;
+    S.phase[i] = 'blocked'; S.blockedAt = at; render(true);
+  });
   const isCurrent = (i) => S && !S.done && S.idx === i;
 
   function examEnter(i) {
     if (!S || !S.exam || !isCurrent(i) || S.phase[i]) return;
     if (!TTS.supported) { S.phase[i] = 'answer'; return; } // tanpa TTS: tampilkan teks soal biasa
-    const q = S.items[i], a = findAudio(q.ctx.id);
-    const ask = () => {
-      if (!isCurrent(i)) return;
-      S.phase[i] = 'question'; render(true);
-      examPlay(a.id, [{ s: 'N', t: q.q }], () => examAnswer(i));
-    };
-    if (a.part === 'A' || !S.heard[a.id]) {
-      S.phase[i] = 'talk'; S.heard[a.id] = true; render(true);
-      examPlay(a.id, a.script, ask);
-    } else ask();
+    const a = findAudio(S.items[i].ctx.id);
+    if (a.part === 'A' || !S.heard[a.id]) examTalk(i); else examAsk(i);
+  }
+  function examTalk(i) {
+    const a = findAudio(S.items[i].ctx.id);
+    S.phase[i] = 'talk'; S.heard[a.id] = true; render(true);
+    examPlay(i, a.id, a.script, () => examAsk(i), 'talk');
+  }
+  function examAsk(i) {
+    if (!isCurrent(i)) return;
+    const q = S.items[i];
+    S.phase[i] = 'question'; render(true);
+    examPlay(i, q.ctx.id, [{ s: 'N', t: q.q }], () => examAnswer(i), 'question');
   }
   function examAnswer(i) {
     if (!isCurrent(i)) return;
@@ -408,6 +497,11 @@
     app.innerHTML = out.html;
     const inSession = r === 'quiz' || r === 'result';
     document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === r || (inSession && S ? a.dataset.route === (S.fullTest ? 'fulltest' : S.section) : false)));
+    // Menu bisa digeser di HP: pastikan menu yang aktif terlihat
+    const nav = document.querySelector('.nav'), act = nav.querySelector('.active');
+    if (act) nav.scrollLeft = act.offsetLeft - nav.offsetLeft - (nav.clientWidth - act.offsetWidth) / 2;
+    keepAwake(r === 'quiz' && !!S && (S.mode === 'sim' || S.section === 'listening'));
+    updateVoiceTest();
     const newCtx = document.querySelector('.ctx');
     if (keepScroll && newCtx && newCtx.dataset.key === ctxKey) newCtx.scrollTop = ctxScroll;
     out.after && out.after();
@@ -589,6 +683,7 @@
       </div>
       ${TTS.supported ? '' : `<div class="callout" style="margin-bottom:16px"><b>Browser ini tidak mendukung text-to-speech.</b> Coba Chrome, Edge, atau Safari versi terbaru. Kamu tetap bisa berlatih dengan membaca transkrip.</div>`}
 
+      ${voiceTestHtml()}
       <div class="card option-card" style="border-color:var(--accent)">
         <div class="row"><h3 style="margin:0">Simulasi gaya ITP</h3><span class="spacer"></span><span class="pill accent">mode ujian</span></div>
         <p>${sim.a} dialog Part A + ${sim.b} percakapan Part B + ${sim.c} talk Part C (±${sim.total} soal). Seperti di ruang ujian: audio berjalan otomatis <b>sekali</b>, <b>teks pertanyaan tidak ditampilkan</b> melainkan dibacakan narator, ada jeda ${ANSWER_SECS} detik untuk menjawab, lalu otomatis lanjut. Tidak bisa kembali ke soal sebelumnya.</p>
@@ -658,11 +753,7 @@
     const plays = S.plays[a.id] || 0;
     const exhausted = sim && plays >= 1 && TTS.currentId !== a.id;
     const showT = !TTS.supported || (!sim && S.revealed[i]);
-    const rate = store.get('rate', 0.95);
-    const rateSel = `<label class="small muted">Kecepatan
-        <select id="rateSel" data-change="rate">
-          ${[[0.8, 'Lambat'], [0.95, 'Normal'], [1.1, 'Cepat']].map(([v, l]) => `<option value="${v}" ${rate === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select></label>`;
+    const rateSel = rateSelect();
     if (S.exam && TTS.supported) {
       // Mode ujian: tanpa tombol play; audio berjalan otomatis
       return `<div class="card ctx" data-key="${a.id}">
@@ -695,7 +786,7 @@
     if (S.exam) {
       const ph = S.phase[S.idx];
       document.getElementById('examIcon')?.classList.toggle('playing', TTS.playing);
-      if (st) st.innerHTML = TTS.playing ? (ph === 'question' ? '<b>Narator membacakan pertanyaan…</b>' : '<b>Sedang diputar…</b>') : (ph === 'answer' ? '<b>Waktunya menjawab</b>' : '<b>Menunggu…</b>');
+      if (st) st.innerHTML = TTS.playing ? (ph === 'question' ? '<b>Narator membacakan pertanyaan…</b>' : '<b>Sedang diputar…</b>') : (ph === 'answer' ? '<b>Waktunya menjawab</b>' : ph === 'blocked' ? '<b>Audio terhenti</b>' : '<b>Menunggu…</b>');
       return;
     }
     if (!btn) return;
@@ -704,7 +795,7 @@
     btn.textContent = on ? '■' : '▶';
     btn.classList.toggle('playing', on);
     btn.setAttribute('aria-label', on ? 'Hentikan audio' : 'Putar audio');
-    if (st) st.innerHTML = on ? '<b>Sedang diputar…</b>' : (S.plays[id] ? '<b>Selesai diputar</b>' : '<b>Tekan ▶ untuk mendengarkan</b>');
+    if (st) st.innerHTML = on ? '<b>Sedang diputar…</b>' : TTS.failed ? `<span class="warn-text">${NO_SOUND}</span>` : (S.plays[id] ? '<b>Selesai diputar</b>' : '<b>Tekan ▶ untuk mendengarkan</b>');
     if (S.mode === 'sim' && !on && S.plays[id] >= 1) btn.disabled = true;
     document.querySelectorAll('.transcript p').forEach((p) => p.classList.toggle('speaking', on && +p.dataset.line === TTS.line));
   }
@@ -732,6 +823,7 @@
     const examPrompt = !exam ? '' : `<div class="exam-msg">${
       phase === 'talk' ? (q.part === 'A' ? '🎧 Dengarkan dialognya…' : '🎧 Dengarkan baik-baik. Pertanyaan dibacakan setelah audio selesai.')
       : phase === 'question' ? '🔊 Narator membacakan pertanyaan…'
+      : phase === 'blocked' ? `🔇 Audio terhenti. <span style="font-weight:400">${NO_SOUND} Waktu tidak berjalan.</span><div style="margin-top:10px"><button class="btn" data-act="exam-resume">▶ Putar lagi</button></div>`
       : phase === 'answer' ? `✍️ Pilih jawaban. Soal berikutnya dalam <b id="cd">${S.cdLeft}</b> detik`
       : 'Bersiap…'}</div>
       ${phase === 'answer' ? `<div class="cdbar"><span id="cdbar" style="width:${(S.cdLeft / ANSWER_SECS) * 100}%"></span></div>` : ''}`;
@@ -753,7 +845,7 @@
       nav = `<button class="btn ghost" data-act="prev" ${i === 0 ? 'disabled' : ''}>← Sebelumnya</button>
         ${isLast ? '<button class="btn" data-act="submit">Kumpulkan</button>' : '<button class="btn" data-act="next">Berikutnya →</button>'}`;
     } else {
-      nav = `<span class="kbd-hint"><kbd>A</kbd>–<kbd>D</kbd> pilih · <kbd>Enter</kbd> lanjut</span>
+      nav = `<span class="kbd-hint for-keys"><kbd>A</kbd>–<kbd>D</kbd> pilih · <kbd>Enter</kbd> lanjut</span>
         ${revealed ? (isLast ? '<button class="btn" data-act="submit">Lihat hasil</button>' : '<button class="btn" data-act="next">Berikutnya →</button>')
           : '<button class="btn ghost" data-act="skip">Lewati</button>'}`;
     }
@@ -766,7 +858,7 @@
         <button class="btn ${isLast ? '' : 'ghost'}" data-act="submit">Kumpulkan & lihat nilai</button>
       </div>` : '';
 
-    const html = `<section class="quiz">
+    const html = `<section class="quiz ${exam ? `exam ph-${phase}` : ''}">
       <div class="quiz-bar">
         <div><div class="eyebrow">${sim ? 'Simulasi' : 'Latihan'} · ${SECTION_LABEL[S.section]}</div><h2>${esc(S.title)}</h2></div>
         <div class="quiz-meta">
@@ -823,6 +915,8 @@
     if (j >= n) return S.mode === 'sim' ? null : finish();
     S.idx = j; S.confirmExit = false;
     render(true);
+    // Di HP, soal berikutnya mulai dari atas; kalau tidak, layar tertinggal di posisi pembahasan sebelumnya
+    if (matchMedia('(max-width: 860px)').matches) return window.scrollTo(0, 0);
     document.querySelector('.qcard')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
@@ -921,20 +1015,20 @@
             <div class="flash-inner">
               <div class="flash-face"><div class="muted small">${esc(v.pos)}</div><div class="flash-word">${esc(v.w)}</div>
                 ${known.has(v.w) ? '<span class="pill ok" style="margin-top:8px">✓ hafal</span>' : ''}
-                <div class="muted small" style="margin-top:18px">Klik atau tekan <kbd>Spasi</kbd> untuk membalik</div></div>
+                <div class="muted small" style="margin-top:18px"><span class="for-keys">Klik atau tekan <kbd>Spasi</kbd> untuk membalik</span><span class="for-touch">Ketuk untuk membalik</span></div></div>
               <div class="flash-face flash-back"><div class="flash-word" style="font-size:1.6rem">${esc(v.id)}</div>
                 <div style="margin-top:6px">sinonim: <b>${esc(v.syn)}</b></div>
                 <div class="ex">“${esc(v.ex)}”</div></div>
             </div>
           </div>
-          <div class="row" style="justify-content:center">
+          <div class="row flash-actions" style="justify-content:center">
             <button class="btn ghost" data-act="vprev" aria-label="Kartu sebelumnya">←</button>
             <button class="btn ghost" data-act="vsay">🔊 Dengar</button>
             <button class="btn ghost" data-act="vunknown">Belum hafal</button>
             <button class="btn" data-act="vknown">Sudah hafal ✓</button>
             <button class="btn ghost" data-act="vnext" aria-label="Kartu berikutnya">→</button>
           </div>
-          <p class="muted small" style="text-align:center;margin-top:12px"><kbd>←</kbd> <kbd>→</kbd> pindah kartu · <kbd>K</kbd> sudah hafal · <kbd>U</kbd> belum hafal<br>
+          <p class="muted small" style="text-align:center;margin-top:12px"><span class="for-keys"><kbd>←</kbd> <kbd>→</kbd> pindah kartu · <kbd>K</kbd> sudah hafal · <kbd>U</kbd> belum hafal<br></span>
             Sudah hafal: kartu muncul lagi setelah 1, 3, 7, 14, lalu 30 hari. Belum hafal: muncul lagi besok.</p>
         </div>`;
       }
@@ -1232,6 +1326,7 @@
           ${FT_ORDER.map((s, k) => `<div class="card option-card"><div class="eyebrow">Section ${k + 1}</div><h3 style="margin:0">${SECTION_LABEL[s]}</h3>
             <p>${info[s].d}</p><div class="row"><span class="pill">${info[s].n}</span><span class="pill">⏱ ${info[s].t}</span></div></div>`).join('')}
         </div>
+        ${voiceTestHtml()}
         <div class="row" style="margin-bottom:24px">
           <button class="btn" data-act="start-full" ${TTS.supported ? '' : 'disabled'}>Mulai tes lengkap</button>
           ${TTS.supported ? '' : '<span class="warn-text">Browser ini tidak mendukung text-to-speech, jadi Section Listening tidak bisa dijalankan.</span>'}
@@ -1407,6 +1502,10 @@
         if (wasFull) FT = null;
         return go(back);
       }
+      case 'voice-test':
+        if (TTS.playing && TTS.currentId === 'voice-test') TTS.stop(); else TTS.play('voice-test', VOICE_TEST, store.get('rate', 0.95), updateVoiceTest);
+        return updateVoiceTest();
+      case 'exam-resume': if (S && S.exam && S.phase[S.idx] === 'blocked') (S.blockedAt === 'talk' ? examTalk : examAsk)(S.idx); return;
       case 'play': {
         if (!S) return;
         if (TTS.playing && TTS.currentId === arg) { TTS.stop(); return updatePlayer(); }
