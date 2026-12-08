@@ -13,6 +13,7 @@ Web latihan TOEFL interaktif, statis (HTML/CSS/JS murni, tanpa build dan tanpa s
 - **Tes simulasi lengkap**: Listening → Structure → Reading berurutan, lalu satu skor total ITP lengkap dengan rentang perkiraan dan level CEFR.
 - **Estimasi skor**: tabel konversi raw score bergaya ITP (bukan tabel resmi ETS) plus rentang ketidakpastian.
 - **Analisis kelemahan per tipe soal**: setiap jawaban dikelompokkan ke 21 tipe (mis. inversi, parallel structure, inferensi, makna tersirat). Halaman Progres menampilkan akurasi per tipe, 3 titik terlemah beserta tips, dan tombol latihan khusus tipe itu.
+- **Target skor dan rencana harian**: isi skor tujuan, tanggal tes, dan waktu belajar (15, 30, atau 60 menit per hari). Beranda lalu menampilkan daftar tugas hari itu: kosakata, tipe soal terlemah, bank kesalahan, bahan yang jarang dikerjakan, dan simulasi berkala untuk mengukur skor. Tugas tercentang otomatis, dan rencananya diringankan menjelang tes.
 - **Progres**: riwayat, streak harian, dan tren skor tes lengkap. Semua tersimpan di `localStorage`, dan bisa diunduh lalu diimpor ke browser atau perangkat lain.
 - Bisa dipasang sebagai aplikasi (PWA) dan dibuka tanpa internet setelah kunjungan pertama.
 - Mode gelap, responsif, pintasan keyboard (`A`–`D`, `Enter`).
@@ -31,7 +32,7 @@ Soal Structure butuh field `skill` (daftar kuncinya ada di `SKILLS` dalam `js/ap
 Tanpa dependensi tambahan:
 ```
 node tests/check-data.js   cek bank soal (id, opsi, kunci, paragraf, tipe); jalankan setiap kali mengubah data.js
-node tests/e2e.mjs         uji situs di headless Chrome, ±35 detik, termasuk ukuran layar HP (butuh Node 22+ dan Chrome)
+node tests/e2e.mjs         uji situs di headless Chrome, ±1 menit, termasuk ukuran layar HP (butuh Node 22+ dan Chrome)
 ```
 `check-data.js` juga menampilkan jumlah soal per tipe dan seberapa sering kunci adalah opsi terpanjang. Uji browser memakai suara tiruan, jadi suara Listening asli tetap perlu didengarkan sendiri.
 
@@ -40,7 +41,7 @@ node tests/e2e.mjs         uji situs di headless Chrome, ±35 detik, termasuk uk
 index.html      kerangka halaman
 css/style.css   tampilan (tema terang/gelap)
 js/data.js      bank soal, kosakata, prompt writing
-js/app.js       routing, mesin kuis, TTS, progres
+js/app.js       routing, mesin kuis, TTS, progres, rencana harian
 sw.js           service worker (offline)
 tests/          uji data soal dan uji browser
 manifest.webmanifest, icons/   data aplikasi PWA

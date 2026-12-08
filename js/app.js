@@ -396,6 +396,7 @@
     if (S.mode === 'sim') {
       S.items.forEach((q, i) => markMistake(q.id, S.answers[i] === q.answer));
       logAnswers(S.items.map((q, i) => [q.id, S.answers[i] === q.answer])); // latihan sudah dicatat per jawaban
+      tickTask('sim:' + S.section);
     }
     if (scored) addHistory({ section: S.section, mode: S.mode, title: S.title, correct: S.correct, total: scored, secs: Math.round((S.end - S.start) / 1000), date: S.end });
     if (S.fullTest && FT) {
@@ -424,6 +425,7 @@
     const tot = totalEstimate(parts);
     const correct = FT_ORDER.reduce((n, s) => n + parts[s].correct, 0);
     const total = FT_ORDER.reduce((n, s) => n + parts[s].total, 0);
+    tickTask('full:');
     FT.result = { parts, ...tot, correct, total, secs: Math.round((Date.now() - FT.start) / 1000) };
     addHistory({
       section: 'full', mode: 'sim', title: 'Tes simulasi lengkap', correct, total, date: Date.now(), secs: FT.result.secs,
@@ -482,7 +484,7 @@
   const examCanAnswer = () => !S.exam || !TTS.supported || ['question', 'answer'].includes(S.phase[S.idx]);
 
   /* ───────── Router ───────── */
-  const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult, fulltest: viewFullTest };
+  const routes = { '': viewHome, structure: viewStructure, reading: viewReading, listening: viewListening, vocab: viewVocab, writing: viewWriting, progress: viewProgress, quiz: viewQuiz, result: viewResult, fulltest: viewFullTest, goal: viewGoal };
   const currentRoute = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || '');
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 
@@ -520,6 +522,237 @@
     window.scrollTo(0, 0);
   });
 
+  /* ───────── Estimasi skor saat ini ─────────
+     Per section dipakai simulasi terbaru (termasuk yang ada di dalam tes lengkap). Section yang belum pernah
+     disimulasikan memakai latihan terakhir, yang jauh lebih kasar. */
+  function currentEstimate() {
+    const all = store.get('history', []);
+    const parts = {}, picks = [];
+    FT_ORDER.forEach((s) => {
+      const e = all.filter((x) => x.section === s && x.total);
+      const pick = [...e].reverse().find((x) => x.mode === 'sim') || e[e.length - 1];
+      if (pick) { picks.push(pick); parts[s] = { ...estimate(s, pick.correct, pick.total), sim: pick.mode === 'sim' }; }
+    });
+    const full = all.filter((e) => e.section === 'full').pop();
+    const sims = picks.every((p) => p.mode === 'sim');
+    const from = full && sims && picks.every((p) => p.date <= full.date) ? `tes lengkap ${fmtDate(full.date)}` : sims ? 'simulasi terakhir tiap section' : 'sesi terakhir tiap section';
+    return { from, parts, sims, total: picks.length === 3 ? totalEstimate(parts) : null };
+  }
+
+  /* ───────── Target skor & rencana harian ─────────
+     goal = { target, date: 'YYYY-MM-DD' | '', mins }
+     plan = { day, tasks: [{ k: jenis, arg, n: jumlah, done }] }. Disusun sekali per hari, jadi daftarnya tidak
+     berubah di tengah jalan. Judul, alasan, dan menit dihitung saat ditampilkan. */
+  const MINS = [15, 30, 60];
+  const TARGET_MIN = 310, TARGET_MAX = 677;
+  const SIM_MINS = { listening: 15, structure: 16, reading: 30 };
+  const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+  const dayNo = (key) => Math.round(Date.parse(key) / 864e5); // 'YYYY-MM-DD' dibaca sebagai UTC, jadi selisihnya selalu bulat
+  const targetOk = (t) => Number.isInteger(t) && t >= TARGET_MIN && t <= TARGET_MAX;
+  function getGoal() {
+    const g = store.get('goal', null);
+    return g && targetOk(g.target) && MINS.includes(g.mins) ? { target: g.target, mins: g.mins, date: isDay(g.date) ? g.date : '' } : null;
+  }
+  const daysLeft = (g) => (g.date ? dayNo(g.date) - dayNo(dayKey()) : null);
+  // Jumlah benar minimal (skala ujian asli) supaya satu section mencapai skor rata-rata yang dibutuhkan
+  const needRaw = (section, target) => CONV[section].table.findIndex((v) => v >= Math.min(target / 10, Math.max(...CONV[section].table)));
+  const needHtml = (target) => `Untuk total <b>${target}</b>, rata-rata skor tiap bagian harus sekitar <b>${Math.round(target / 10)}</b>. Di ujian asli itu kira-kira
+    ${FT_ORDER.map((s) => `${needRaw(s, target)} dari ${CONV[s].max} benar di ${SECTION_LABEL[s]}`).join(', ')}.`;
+
+  const taskKey = (t) => t.k + ':' + (t.arg || '');
+  const taskDone = (t) => t.done >= t.n || (t.k === 'mistakes' && !mistakes().length);
+  function taskInfo(t) {
+    const acc = t.k === 'skill' && skillStats()[t.arg];
+    switch (t.k) {
+      case 'vocab': return { title: `${t.n} kartu kosakata`, why: 'Ulasan terjadwal dan kata baru', mins: Math.ceil(t.n * 0.35) };
+      case 'mistakes': return { title: `Ulang ${t.n} soal yang pernah salah`, why: 'Dari bank kesalahan, yang paling lama dulu', mins: Math.ceil(t.n * 1.2) };
+      case 'structure': return { title: `${t.n} soal Structure campuran`, why: 'Yang belum pernah dikerjakan dulu', mins: Math.ceil(t.n * 0.75) };
+      case 'skill': return SKILLS[t.arg] && { title: `${t.n} soal ${SKILLS[t.arg].label}`, why: `Titik lemah di ${SECTION_LABEL[SKILLS[t.arg].sec]}${acc ? `, ${acc.recentAcc}% benar` : ''}`,
+        // Soal Reading dan Listening B/C biasanya datang dari teks atau audio yang berbeda-beda
+        mins: Math.ceil(t.n * (SKILLS[t.arg].sec === 'structure' || t.arg === 'l-implied' ? 0.75 : 2)) };
+      case 'passage': { const p = findPassage(t.arg); return p && { title: `Reading: ${p.title}`, why: `1 passage, ${t.n} soal`, mins: 2 + t.n }; }
+      case 'audio': { const a = findAudio(t.arg); return t.arg === 'A' ? { title: 'Listening Part A', why: `${t.n} dialog pendek`, mins: Math.ceil(t.n * 0.6) }
+        : a && { title: `Listening: ${a.title}`, why: `1 audio, ${t.n} soal`, mins: 2 + Math.ceil(t.n * 0.75) }; }
+      case 'sim': return SIM_MINS[t.arg] && { title: `Simulasi ${SECTION_LABEL[t.arg]}`, why: 'Mengukur skormu, berwaktu seperti ujian', mins: SIM_MINS[t.arg] };
+      case 'full': return { title: 'Tes simulasi lengkap', why: 'Mengukur skor totalmu, kerjakan tanpa gangguan', mins: 60 };
+    }
+    return null;
+  }
+
+  function buildPlan(g, kept = []) {
+    const tasks = [...kept];
+    const has = (t) => tasks.some((x) => taskKey(x) === taskKey(t));
+    const used = () => tasks.reduce((n, t) => n + taskInfo(t).mins, 0);
+    const push = (t) => { if (t && t.n > 0 && !has(t)) tasks.push({ done: 0, ...t }); };
+    const fit = (t) => { if (t && used() < g.mins - 3 && used() + taskInfo(t).mins <= g.mins + 3) push(t); };
+    const left = daysLeft(g), today = dayNo(dayKey());
+    const hist = store.get('history', []);
+    const secs = FT_ORDER.filter((s) => s !== 'listening' || TTS.supported);
+
+    push({ k: 'vocab', n: Math.min(srsQueue().length, g.mins >= 60 ? 20 : 10) });
+    const review = { k: 'mistakes', n: Math.min(mistakes().length, g.mins >= 60 ? 10 : 5) };
+    if (left === 0) return tasks; // hari tes: cukup pemanasan
+    if (left === 1) { push(review); return tasks; } // sehari sebelum tes: ringan saja
+
+    // Ukur ulang berkala, yang paling lama tidak diukur dulu. Jatah 60 menit cukup untuk tes lengkap.
+    const age = (s, sim) => { const e = [...hist].reverse().find((x) => x.section === s && (!sim || x.mode === 'sim')); return e ? today - dayNo(dayKey(new Date(e.date))) : Infinity; };
+    const simAge = Object.fromEntries(secs.map((s) => [s, age(s, true)]));
+    const stale = secs.filter((s) => simAge[s] >= (g.mins === 15 ? 14 : 7)).sort((a, b) => (simAge[a] === simAge[b] ? 0 : simAge[b] - simAge[a]));
+    if (!tasks.some((t) => t.k === 'sim' || t.k === 'full')) {
+      if (g.mins >= 60 && stale.length >= 2 && TTS.supported) push({ k: 'full', n: 1 });
+      else if (stale.length) push({ k: 'sim', arg: stale[0], n: 1 });
+    }
+
+    // Latihan per section: bahan yang paling jarang dikerjakan; section yang paling lama ditinggalkan dulu
+    const count = {};
+    store.get('alog', []).forEach(([id]) => { count[id] = (count[id] || 0) + 1; });
+    const avg = (ids) => ids.reduce((n, id) => n + (count[id] || 0), 0) / ids.length;
+    const least = (list) => list.filter((c) => !has(c.t)).sort((a, b) => avg(a.ids) - avg(b.ids))[0]?.t;
+    const material = {
+      structure: () => ({ k: 'structure', n: g.mins >= 60 ? 20 : 10 }),
+      reading: () => least(D.reading.map((p) => ({ t: { k: 'passage', arg: p.id, n: p.questions.length }, ids: p.questions.map((q) => q.id) }))),
+      listening: () => least([{ t: { k: 'audio', arg: 'A', n: 10 }, ids: D.listeningA.map((a) => a.id) },
+        ...D.listening.map((a) => ({ t: { k: 'audio', arg: a.id, n: a.questions.length }, ids: a.questions.map((q) => q.id) }))])
+    };
+    const score = currentEstimate().parts;
+    const bySec = [...secs].sort((a, b) => { const x = age(a), y = age(b); return x === y ? (score[a]?.score || 0) - (score[b]?.score || 0) : y - x; });
+
+    // Tiga tipe terlemah digilir per hari, supaya soalnya tidak itu-itu saja
+    const weak = weakest(3).map(([k]) => k).filter((k) => secs.includes(SKILLS[k].sec));
+    const skillTask = (i) => { const k = weak.length > i && weak[(today + i) % weak.length]; if (!k) return null;
+      const pool = Object.values(POOL).filter((q) => q.skill === k).length;
+      return { k: 'skill', arg: k, n: Math.min(pool, SKILLS[k].sec === 'structure' || k === 'l-implied' ? 10 : 5) }; };
+    // Selang-seling: hari ini titik lemah dulu, besok bahan baru dulu. Penting untuk jatah 15 menit yang hanya muat satu.
+    const steps = [() => fit(skillTask(0)), () => fit(material[bySec[0]]())];
+    if (today % 2) steps.reverse();
+    steps.push(() => review.n >= 3 && fit(review), () => fit(skillTask(1)));
+    for (let i = 1; i < 9; i++) steps.push(() => fit(material[bySec[i % bySec.length]]()));
+    steps.forEach((f) => f());
+    return tasks;
+  }
+  function planToday(g = getGoal()) {
+    if (!g) return null;
+    const p = store.get('plan', null), day = dayKey();
+    if (p && p.day === day && Array.isArray(p.tasks) && p.tasks.every((t) => t && t.n > 0 && t.done >= 0 && taskInfo(t))) return p;
+    const np = { day, tasks: buildPlan(g) };
+    store.set('plan', np);
+    return np;
+  }
+  function tickTask(key, day = dayKey()) {
+    const p = store.get('plan', null);
+    if (!p || p.day !== day || !Array.isArray(p.tasks)) return;
+    const t = p.tasks.find((x) => taskKey(x) === key);
+    if (t && t.done < t.n) { t.done++; store.set('plan', p); }
+  }
+  const tickSession = () => { if (S.task) tickTask(S.task.key, S.task.day); };
+
+  function startTask(i) {
+    const p = planToday(); const t = p && p.tasks[i];
+    if (!t) return render();
+    const task = { key: taskKey(t), day: p.day };
+    const from = taskDone(t) ? 0 : t.done; // tugas yang ditinggal di tengah dilanjutkan, bukan diulang
+    const n = t.n - from;
+    const run = (section, title, items) => startSession({ section, mode: 'practice', title, items, back: '#/', task });
+    switch (t.k) {
+      case 'vocab': V.tab = 'cards'; V.deck = 'due'; V.i = 0; V.flipped = false; return go('#/vocab');
+      case 'full': return go('#/fulltest');
+      case 'sim': return startSession({ ...buildSim(t.arg), back: '#/' });
+      case 'mistakes': return startReview(n, task);
+      case 'skill': return startSkill(t.arg, '#/', n, task);
+      case 'structure': return run('structure', 'Latihan campuran', freshFirst(Object.values(POOL).filter((q) => q.section === 'structure')).slice(0, n));
+      case 'passage': return run('reading', findPassage(t.arg).title, qsOf([findPassage(t.arg)]).slice(from));
+      case 'audio': return t.arg === 'A' ? run('listening', 'Part A: Short Dialogues', freshFirst(D.listeningA.map((a) => POOL[a.id])).slice(0, n))
+        : run('listening', findAudio(t.arg).title, qsOf([findAudio(t.arg)]).slice(from));
+    }
+  }
+  // Ajakan ke tugas berikutnya (halaman hasil dan kosakata)
+  function nextTaskHtml() {
+    const p = planToday(); if (!p) return '';
+    const i = p.tasks.findIndex((t) => !taskDone(t));
+    return i < 0 ? '<a class="btn" href="#/">Rencana hari ini selesai 🎉</a>' : `<button class="btn" data-act="task:${i}" data-day="${p.day}">Lanjut: ${esc(taskInfo(p.tasks[i]).title)}</button>`;
+  }
+
+  const leftText = (g) => { const d = daysLeft(g); return d === null ? '' : d > 1 ? `tes ${d} hari lagi` : d === 1 ? 'tes besok' : d === 0 ? 'tes hari ini' : 'tanggal tes sudah lewat'; };
+  function planHtml(g) {
+    const p = planToday(g), d = daysLeft(g);
+    const todo = p.tasks.filter((t) => !taskDone(t));
+    const mins = todo.reduce((n, t) => n + Math.ceil(taskInfo(t).mins * (1 - t.done / t.n)), 0);
+    const firstTodo = p.tasks.indexOf(todo[0]);
+    const note = d === 0 ? 'Semoga lancar! Hari ini cukup pemanasan ringan.' : d === 1 ? 'Besok tesnya. Latihan ringan saja, lalu istirahat yang cukup.'
+      : d !== null && d < 0 ? 'Tanggal tesmu sudah lewat. <a href="#/goal">Perbarui targetmu</a> kalau mau tes lagi.'
+      : todo.length && mins > g.mins + 10 ? 'Hari ini lebih lama dari biasanya karena ada simulasi untuk mengukur skormu.' : '';
+    return `<div class="card plan">
+      <div class="eyebrow">Target ${g.target}${leftText(g) ? ' · ' + leftText(g) : ''}</div>
+      <h1>${todo.length ? 'Rencana hari ini' : 'Rencana hari ini selesai 🎉'}</h1>
+      <p class="muted">${todo.length ? `${p.tasks.length - todo.length} dari ${p.tasks.length} selesai · sisa ±${mins} menit` : 'Besok ada rencana baru. Kalau masih semangat, pilih bagian mana saja di bawah.'}</p>
+      ${note ? `<p class="callout small">${note}</p>` : ''}
+      <ol class="tasks">${p.tasks.map((t, i) => { const x = taskInfo(t), ok = taskDone(t); return `<li class="${ok ? 'done' : ''}">
+        <span class="tick" aria-hidden="true">${ok ? '✓' : ''}</span>
+        <div class="task-text"><b>${esc(x.title)}</b><span class="muted small">${esc(x.why)} · ±${x.mins} menit${!ok && t.done ? ` · ${t.done}/${t.n} dikerjakan` : ''}</span></div>
+        ${ok ? '<span class="pill ok">Selesai</span>' : `<button class="btn sm ${i === firstTodo ? '' : 'ghost'}" data-act="task:${i}" data-day="${p.day}" aria-label="${t.done ? 'Lanjut' : 'Mulai'}: ${esc(x.title)}">${t.done ? 'Lanjut' : 'Mulai'}</button>`}</li>`; }).join('')}</ol>
+      <div class="row"><a class="btn ghost sm" href="#/goal">Ubah target</a></div>
+    </div>`;
+  }
+  // Posisi sekarang terhadap target, total dan per section
+  function gapHtml(g) {
+    const est = currentEstimate(), T = est.total, need = Math.round(g.target / 10);
+    const missing = FT_ORDER.filter((s) => !est.parts[s]?.sim);
+    const verdict = !T ? '' : T.score >= g.target ? 'Estimasimu sudah mencapai target. Jaga ritmenya, dan ukur ulang secara berkala.'
+      : T.hi >= g.target ? `Kurang ${g.target - T.score} poin, tapi target sudah masuk rentang perkiraanmu.` : `Kurang ${g.target - T.score} poin dari target.`;
+    return `<div class="gap">
+      ${T ? `<div class="stat"><span class="num">${T.score} <span class="muted">→ ${g.target}</span></span><span class="lbl">estimasi sekarang (${T.lo}–${T.hi}) dan targetmu</span></div><p class="small" style="margin:8px 0">${verdict}</p>`
+        : `<div class="stat"><span class="num">– <span class="muted">→ ${g.target}</span></span><span class="lbl">estimasi belum ada</span></div>`}
+      ${FT_ORDER.map((s) => { const e = est.parts[s]; return `<div class="gap-row"><span>${SECTION_LABEL[s]}</span>
+        <div class="gap-bar" title="Garis = skor yang dibutuhkan (${need})"><span class="${e && e.score >= need ? 'ok' : ''}" style="width:${e ? ((e.score - 31) / 37) * 100 : 0}%"></span><i style="left:${Math.min(100, ((need - 31) / 37) * 100)}%"></i></div>
+        <span class="gap-num"><b>${e ? e.score : '–'}</b> / ${need}</span></div>`; }).join('')}
+      ${missing.length ? `<p class="muted small" style="margin:8px 0 0">${T ? 'Masih kasar. ' : ''}Belum diukur dengan simulasi: ${missing.map((s) => SECTION_LABEL[s]).join(', ')}. Simulasinya dijadwalkan di rencana harianmu.</p>` : ''}
+    </div>`;
+  }
+
+  function viewGoal() {
+    const g = getGoal();
+    const v = g || { target: 500, date: '', mins: 30 };
+    return { html: `
+      <div class="page-head"><div class="eyebrow">Target</div><h1>${g ? 'Ubah target' : 'Pasang target skor'}</h1>
+        <p>Dari target ini disusun rencana latihan setiap hari, berdasarkan tipe soal terlemahmu dan bagian yang lama tidak kamu kerjakan.</p></div>
+      <form class="card goal-form" data-form="goal" novalidate>
+        <label for="gTarget"><b>Skor TOEFL ITP yang dituju</b></label>
+        <div class="row"><input id="gTarget" data-input="target" type="number" inputmode="numeric" min="${TARGET_MIN}" max="${TARGET_MAX}" value="${v.target}">
+          ${[450, 500, 550].map((n) => `<button type="button" class="btn ghost sm" data-act="goal-preset:${n}">${n}</button>`).join('')}</div>
+        <p class="muted small" id="gNeed">${needHtml(v.target)}</p>
+        <label for="gDate"><b>Tanggal tes</b> <span class="muted small">(kosongkan kalau belum tahu)</span></label>
+        <div><input id="gDate" type="date" min="${dayKey()}" value="${v.date}"></div>
+        <fieldset><legend><b>Waktu belajar per hari</b></legend>
+          <div class="row">${MINS.map((m) => `<label class="choice"><input type="radio" name="gMins" value="${m}" ${m === v.mins ? 'checked' : ''}> ${m} menit</label>`).join('')}</div></fieldset>
+        <p class="warn-text" id="gErr" role="alert" hidden></p>
+        <div class="row"><button class="btn" type="submit">${g ? 'Simpan' : 'Buat rencana'}</button><a class="btn ghost" href="#/">Batal</a>
+          ${g ? '<span class="spacer"></span><button type="button" class="btn ghost" data-act="goal-remove">Hapus target</button>' : ''}</div>
+        <p class="muted small" style="margin:0">Angka kebutuhan soal memakai tabel konversi bergaya ITP, bukan tabel resmi ETS. Cek syarat skor resmi di kampus atau beasiswa tujuanmu.</p>
+      </form>` };
+  }
+  function updateNeed() {
+    const t = Number(document.getElementById('gTarget').value);
+    document.getElementById('gNeed').innerHTML = targetOk(t) ? needHtml(t) : `Isi angka antara ${TARGET_MIN} dan ${TARGET_MAX}.`;
+  }
+  function saveGoal(form) {
+    const dateEl = form.querySelector('#gDate');
+    const g = { target: Number(form.querySelector('#gTarget').value), date: dateEl.value, mins: Number(form.querySelector('[name=gMins]:checked').value) };
+    const old = getGoal();
+    const err = !targetOk(g.target) ? `Target harus angka bulat antara ${TARGET_MIN} dan ${TARGET_MAX}.`
+      : dateEl.validity.badInput ? 'Tanggal tes belum lengkap.' : g.date && g.date < dayKey() ? 'Tanggal tes sudah lewat. Pilih hari ini atau sesudahnya, atau kosongkan.' : '';
+    const box = form.querySelector('#gErr');
+    box.hidden = !err; box.textContent = err;
+    if (err) return;
+    store.set('goal', g);
+    // Susun ulang hari ini kalau jadwalnya berubah; tugas yang sudah dikerjakan tetap ada
+    const p = store.get('plan', null);
+    if (!old || old.mins !== g.mins || old.date !== g.date) {
+      const kept = p && p.day === dayKey() && Array.isArray(p.tasks) ? p.tasks.filter((t) => t && t.done > 0 && taskInfo(t)) : [];
+      store.set('plan', { day: dayKey(), tasks: buildPlan(g, kept) });
+    }
+    go('#/');
+  }
+
   /* ───────── Views: Home ───────── */
   function viewHome() {
     const h = store.get('history', []).filter((e) => e.section !== 'writing' && e.section !== 'full');
@@ -539,26 +772,29 @@
         <h3>${title}</h3><p>${desc}</p>
         <div class="meter" title="Skor terbaik"><span style="width:${meterVal}%"></span></div>
       </a>`;
+    const g = getGoal();
     return { html: `
       <section class="hero">
-        <div>
+        ${g ? planHtml(g) : `<div>
           <div class="eyebrow">Latihan TOEFL interaktif</div>
           <h1>Belajar TOEFL sedikit-sedikit, tapi rutin.</h1>
           <p class="lead">Kerjakan soal Structure, Reading, dan Listening dengan pembahasan berbahasa Indonesia, hafalkan kosakata akademik, dan latih Writing dengan timer. Semua progres tersimpan di browser kamu.</p>
           <div class="row">
-            <a class="btn" href="#/structure">Mulai latihan</a>
+            <a class="btn" href="#/goal">Pasang target skor</a>
+            <a class="btn ghost" href="#/structure">Mulai latihan</a>
             <a class="btn ghost" href="#/fulltest">Tes simulasi lengkap</a>
             ${m ? `<button class="btn soft" data-act="review-mistakes">Ulang ${m} soal yang salah</button>` : ''}
           </div>
-        </div>
+        </div>`}
         <div class="card stats-card">
+          ${g ? gapHtml(g) : ''}
           <div class="stat"><span class="num">${streak()}🔥</span><span class="lbl">hari berturut-turut</span></div>
           <div class="stat"><span class="num">${h.length}</span><span class="lbl">sesi diselesaikan</span></div>
           <div class="stat"><span class="num">${avg === null ? '–' : avg + '%'}</span><span class="lbl">rata-rata 10 sesi terakhir</span></div>
           <div class="stat"><span class="num">${known}/${D.vocab.length}</span><span class="lbl">kosakata dihafal</span></div>
         </div>
       </section>
-      ${(() => { const w = weakest(1)[0]; if (!w) return ''; const [k, s] = w; return `<div class="card focus-home">
+      ${(() => { const w = weakest(1)[0]; if (!w || g) return ''; /* dengan target, titik lemah sudah masuk rencana */ const [k, s] = w; return `<div class="card focus-home">
         <div class="row"><div><div class="eyebrow">Titik terlemahmu saat ini</div>
           <b>${esc(SKILLS[k].label)}</b> <span class="muted small">(${SECTION_LABEL[SKILLS[k].sec]}, ${s.recentAcc}% benar)</span></div>
           <span class="spacer"></span>
@@ -905,6 +1141,7 @@
     S.answers[i] = k; S.revealed[i] = true;
     markMistake(S.items[i].id, k === S.items[i].answer);
     logAnswers([[S.items[i].id, k === S.items[i].answer]]);
+    tickSession();
     render(true);
   }
   function move(delta) {
@@ -928,6 +1165,7 @@
     const est = estimate(S.section, c, n);
     const msg = !n ? 'Semua soal dilewati, jadi belum ada skor. Kunci dan pembahasannya tetap bisa dibaca di bawah.' : p >= 85 ? 'Luar biasa! Pertahankan.' : p >= 70 ? 'Bagus! Sedikit lagi menuju mahir.' : p >= 50 ? 'Lumayan. Pelajari pembahasan soal yang salah.' : 'Jangan menyerah. Ulangi dengan mode latihan dan baca pembahasannya.';
     const onlyWrong = !!S.onlyWrong;
+    const nextTask = S.task || (S.mode === 'sim' && S.back === '#/') ? nextTaskHtml() : ''; // sesi dari rencana harian
     // Transkrip Part B/C ditampilkan di atas; Part A langsung di tiap soal
     const audios = [...new Set(S.items.filter((q) => q.ctx && q.ctx.type === 'audio' && q.part !== 'A').map((q) => q.ctx.id))].map(findAudio);
     const miniT = (q) => (q.part === 'A' ? `<div class="mini-transcript">${findAudio(q.ctx.id).script.map((l) => `<div><span class="spk">${spkName(l.s)}</span>${esc(l.t)}</div>`).join('')}</div>` : '');
@@ -963,7 +1201,8 @@
           </div>
         </div>
         <div class="row" style="margin-top:18px">
-          <button class="btn" data-act="retry">Ulangi</button>
+          ${nextTask}
+          <button class="btn ${nextTask ? 'ghost' : ''}" data-act="retry">Ulangi</button>
           <a class="btn ghost" href="${S.back}">Kembali</a>
           ${mistakes().length ? `<button class="btn soft" data-act="review-mistakes">Bank kesalahan (${mistakes().length})</button>` : ''}
         </div>
@@ -1042,10 +1281,12 @@
         <div class="row"><b>${esc(v.w)}</b><span class="muted small">${esc(v.pos)}</span><span class="spacer"></span>${known.has(v.w) ? '<span class="pill ok">✓</span>' : ''}</div>
         <div>${esc(v.id)}</div><div class="muted small">≈ ${esc(v.syn)}</div></div>`).join('')}</div>`;
     }
+    const vt = getGoal() && planToday().tasks.find((t) => t.k === 'vocab');
+    const planBar = !vt || V.tab !== 'cards' ? '' : `<div class="row plan-bar">${taskDone(vt) ? `<span class="pill ok">✓ Kosakata hari ini selesai</span>${nextTaskHtml()}` : `<span class="pill accent">Rencana hari ini: ${vt.done}/${vt.n} kartu</span>`}</div>`;
     return { html: `
       <div class="page-head"><div class="eyebrow">Kosakata</div><h1>Kosakata Akademik</h1>
         <p>Kata-kata ini sering muncul di soal vocabulary Reading dan Listening. Hafalkan dengan flashcard, lalu uji dengan kuis sinonim.</p></div>
-      ${tabs}${body}` };
+      ${tabs}${planBar}${body}` };
   }
   function vocabQuiz(onlyUnknown) {
     const known = knownWords();
@@ -1138,21 +1379,7 @@
       const last = ps[ps.length - 1];
       return `<tr><td>${SECTION_LABEL[s]}</td><td>${e.length}</td><td>${Math.round(ps.reduce((a, b) => a + b, 0) / ps.length)}%</td><td>${Math.max(...ps)}%</td><td>${last}%</td></tr>`;
     }).join('');
-    // Estimasi skor: utamakan tes lengkap terakhir; jika belum ada, gabungkan sesi terakhir tiap section
-    // (simulasi diutamakan karena soalnya lebih banyak dan berwaktu)
-    const lastFull = fulls[fulls.length - 1];
-    let est = null;
-    if (lastFull) {
-      est = { from: `tes lengkap ${fmtDate(lastFull.date)}`, total: { score: lastFull.score, lo: lastFull.lo, hi: lastFull.hi }, parts: lastFull.parts };
-    } else {
-      const parts = {};
-      FT_ORDER.forEach((s) => {
-        const e = h.filter((x) => x.section === s);
-        const pick = [...e].reverse().find((x) => x.mode === 'sim') || e[e.length - 1];
-        if (pick) parts[s] = estimate(s, pick.correct, pick.total);
-      });
-      est = { from: 'sesi terakhir tiap section', parts, total: Object.keys(parts).length === 3 ? totalEstimate(parts) : null };
-    }
+    const est = currentEstimate(), goal = getGoal();
     const last12 = h.slice(-12);
     const writings = all.filter((e) => e.section === 'writing');
 
@@ -1170,6 +1397,7 @@
           <h3>Estimasi skor TOEFL ITP</h3>
           ${est.total ? `<div class="stat"><span class="num">${est.total.score}</span><span class="lbl">rentang ${est.total.lo}–${est.total.hi} · CEFR ±${cefr(est.total.score)} · dari ${est.from}</span></div>`
             : `<p class="muted">Kerjakan <a href="#/fulltest">tes simulasi lengkap</a>, atau minimal satu sesi Listening, Structure, dan Reading, untuk melihat estimasi total.</p>`}
+          <p class="small" style="margin:8px 0 0">${goal ? `Target <b>${goal.target}</b>${leftText(goal) ? ', ' + leftText(goal) : ''}.${est.total && est.total.score < goal.target ? ` Kurang ${goal.target - est.total.score} poin.` : ''} <a href="#/goal">Ubah</a>` : '<a href="#/goal">Pasang target skor</a> untuk mendapat rencana latihan harian.'}</p>
           <div class="row" style="margin-top:10px">${FT_ORDER.filter((s) => est.parts[s]).map((s) => `<span class="pill accent">${SECTION_LABEL[s]}: ${est.parts[s].score} (${est.parts[s].lo}–${est.parts[s].hi})</span>`).join('')}</div>
           <p class="muted small" style="margin:12px 0 0">Persentase benar diubah ke skala ujian asli lalu dikonversi dengan tabel bergaya ITP (bukan tabel resmi ETS). Rentang menunjukkan ketidakpastian karena soal di sini lebih sedikit dari ujian asli.</p>
           ${fulls.length > 1 ? `<p class="small" style="margin:8px 0 0">Tren tes lengkap: ${fulls.slice(-5).map((e) => `<b>${e.score}</b>`).join(' → ')}</p>` : ''}
@@ -1213,7 +1441,7 @@
   const showImportBox = () => document.getElementById('importBox')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 
   /* ───────── Ekspor / impor progres ───────── */
-  const DATA_KEYS = { history: 'array', days: 'array', mistakes: 'array', known: 'array', alog: 'array', srs: 'object', rate: 'number' };
+  const DATA_KEYS = { history: 'array', days: 'array', mistakes: 'array', known: 'array', alog: 'array', srs: 'object', rate: 'number', goal: 'object', plan: 'object' };
   const keyOk = (k, v) => (k.startsWith('draft:') ? typeof v === 'string'
     : DATA_KEYS[k] === 'array' ? Array.isArray(v)
     : DATA_KEYS[k] === 'object' ? !!v && typeof v === 'object' && !Array.isArray(v)
@@ -1437,25 +1665,28 @@
     const a = findAudio(aid);
     startSession({ section: 'listening', mode, title: a.title, items: qsOf([a]) });
   }
-  function startReview() {
-    const order = { structure: 0, listening: 1, reading: 2 };
-    const ids = mistakes();
-    if (!ids.length) return;
-    const items = ids.map((id) => POOL[id]).sort((a, b) => order[a.section] - order[b.section] || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
-    startSession({ section: 'review', mode: 'practice', title: `Bank kesalahan (${items.length} soal)`, items, back: '#/' });
-  }
-  // 10 soal satu tipe: yang terakhir salah dulu, lalu yang belum pernah dicoba, lalu yang sudah benar
-  function startSkill(skill, back) {
-    const sk = SKILLS[skill];
-    if (!sk) return;
+  // Yang terakhir salah dulu, lalu yang belum pernah dicoba, lalu yang sudah benar
+  function freshFirst(list) {
     const last = {};
     store.get('alog', []).forEach(([id, ok]) => { last[id] = ok; });
     const rank = (q) => (last[q.id] === 0 ? 0 : last[q.id] === undefined ? 1 : 2);
-    const pool = shuffle(Object.values(POOL).filter((q) => q.skill === skill)).sort((a, b) => rank(a) - rank(b));
+    return shuffle(list).sort((a, b) => rank(a) - rank(b));
+  }
+  function startReview(n = Infinity, task) {
+    const order = { structure: 0, listening: 1, reading: 2 };
+    const ids = mistakes().slice(0, n);
+    if (!ids.length) return;
+    const items = ids.map((id) => POOL[id]).sort((a, b) => order[a.section] - order[b.section] || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
+    startSession({ section: 'review', mode: 'practice', title: `Bank kesalahan (${items.length} soal)`, items, back: '#/', task });
+  }
+  function startSkill(skill, back, n = 10, task) {
+    const sk = SKILLS[skill];
+    if (!sk) return;
+    const pool = freshFirst(Object.values(POOL).filter((q) => q.skill === skill));
     if (!pool.length) return;
     const order = { structure: 0, listening: 1, reading: 2 };
-    const items = pool.slice(0, 10).sort((a, b) => (order[a.section] - order[b.section]) || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
-    startSession({ section: sk.sec, mode: 'practice', title: `Latihan tipe: ${sk.label}`, items, back: back || '#/progress' });
+    const items = pool.slice(0, n).sort((a, b) => (order[a.section] - order[b.section]) || (a.ctx?.id || '').localeCompare(b.ctx?.id || ''));
+    startSession({ section: sk.sec, mode: 'practice', title: `Latihan tipe: ${sk.label}`, items, back: back || '#/progress', task });
   }
 
   /* ───────── Events ───────── */
@@ -1472,6 +1703,9 @@
       case 'start-listening-a': return startListening('A', 'practice');
       case 'sim-listening': return startListening(null, 'sim');
       case 'review-mistakes': return startReview();
+      case 'task': return el.dataset.day === dayKey() ? startTask(+arg) : go('#/'); // halaman terbuka sejak kemarin: tampilkan rencana baru
+      case 'goal-preset': document.getElementById('gTarget').value = arg; return updateNeed();
+      case 'goal-remove': localStorage.removeItem('toefl:goal'); localStorage.removeItem('toefl:plan'); return go('#/');
       case 'skill-practice': return startSkill(arg, location.hash === '#/result' ? (S?.back || '#/progress') : location.hash || '#/');
 
       case 'start-full': FT = { stage: 0, sessions: {}, start: Date.now() }; return go('#/fulltest');
@@ -1486,7 +1720,7 @@
       case 'choose': return S && choose(+arg);
       case 'next': return S && move(1);
       case 'prev': return S && move(-1);
-      case 'skip': if (!S || S.mode === 'sim') return; S.revealed[S.idx] = true; return render(true); // dilewati: tidak dihitung salah
+      case 'skip': if (!S || S.mode === 'sim' || S.revealed[S.idx]) return; S.revealed[S.idx] = true; tickSession(); return render(true); // dilewati: tidak dihitung salah
       case 'goto': if (!S) return; S.idx = +arg; return render(true);
       case 'submit': {
         if (!S) return;
@@ -1528,7 +1762,7 @@
       case 'vknown': case 'vunknown': {
         const deck = vocabDeck(); const v = deck[V.i]; if (!v) return;
         const k = knownWords(); act === 'vknown' ? k.add(v.w) : k.delete(v.w); store.set('known', [...k]);
-        srsRate(v.w, act === 'vknown');
+        srsRate(v.w, act === 'vknown'); tickTask('vocab:');
         V.flipped = false;
         if (V.deck !== 'due') V.i = (V.i + 1) % deck.length; // di dek ulasan, kartu yang dinilai keluar dari dek
         addDay();
@@ -1615,7 +1849,9 @@
     }
   });
 
+  app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.dataset.form === 'goal') saveGoal(e.target); });
   app.addEventListener('input', (e) => {
+    if (e.target.dataset.input === 'target') return updateNeed();
     if (e.target.dataset.input !== 'draft' || !W.id) return;
     const text = e.target.value;
     store.set('draft:' + W.id, text);

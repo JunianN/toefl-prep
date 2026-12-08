@@ -282,6 +282,34 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); 
 .deck-switch button { border: none; background: transparent; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: .88rem; color: var(--muted); }
 .deck-switch button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 
+/* Target skor & rencana harian */
+.plan > p { margin-bottom: 12px; }
+.tasks { list-style: none; margin: 0 0 14px; padding: 0; }
+.tasks li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); }
+.tasks .tick { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; font-size: .8rem; font-weight: 800; }
+.tasks .done .tick { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.tasks .done b { color: var(--muted); font-weight: 500; }
+.task-text { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.task-text > * { display: block; }
+.gap { grid-column: 1 / -1; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.gap-row { display: grid; grid-template-columns: 76px 1fr auto; gap: 10px; align-items: center; padding: 4px 0; font-size: .9rem; }
+.gap-bar { position: relative; height: 8px; border-radius: 99px; background: var(--surface-2); }
+.gap-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.gap-bar > span.ok { background: var(--ok); }
+.gap-bar > i { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--text); }
+.gap-num { font-variant-numeric: tabular-nums; }
+.goal-form { display: grid; gap: 12px; max-width: 640px; }
+.goal-form p { margin: 0 0 8px; }
+.goal-form fieldset { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.goal-form legend { padding: 0; margin-bottom: 10px; }
+.goal-form input[type=number], .goal-form input[type=date] { font: inherit; color: inherit; color-scheme: light; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface); max-width: 100%; }
+[data-theme="dark"] .goal-form input { color-scheme: dark; }
+.goal-form input[type=number] { width: 110px; font-weight: 700; }
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--border); border-radius: 10px; cursor: pointer; }
+.choice:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.choice input { accent-color: var(--accent); margin: 0; }
+.plan-bar { justify-content: center; margin-bottom: 14px; }
+
 /* ───────── HP dan layar sentuh ───────── */
 .for-touch { display: none; }
 @media (hover: none) and (pointer: coarse) {

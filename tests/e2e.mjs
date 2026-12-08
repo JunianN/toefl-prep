@@ -67,7 +67,8 @@ const go = async (hash) => { await ev(`location.hash = ${JSON.stringify(hash)}`)
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) throw new Error('elemen tidak ada: ' + ${JSON.stringify(sel)}); e.click(); })()`);
 const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.innerText || ''`);
 const stored = (k) => ev(`JSON.parse(localStorage.getItem('toefl:${k}'))`);
-const reset = async () => { await ev('localStorage.clear()'); await send('Page.navigate', { url: BASE + '?r=' + ++seq + '#/' }); await until(`document.querySelector('.hero')`); };
+const reload = async () => { const n = ++seq; await send('Page.navigate', { url: BASE + '?r=' + n + '#/' }); await until(`location.search === '?r=${n}' && document.querySelector('.hero')`); };
+const reset = async () => { await ev('localStorage.clear(); sessionStorage.clear()'); await reload(); };
 
 /* ── Uji kecil ── */
 let failed = 0, passed = 0;
@@ -85,6 +86,9 @@ async function test(name, fn) {
 // Di dalam halaman: __key() = indeks opsi yang benar untuk soal di layar, dicari dari bank soal
 await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
 await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+  // Geser "hari ini" sebanyak sessionStorage.shift hari
+  const RealDate = Date, shift = (+sessionStorage.getItem('shift') || 0) * 864e5;
+  if (shift) window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + shift); } static now() { return RealDate.now() + shift; } };
   window.__said = [];
   window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
   window.__voices = ['David', 'Mark', 'Zira'].map((n) => ({ name: 'Microsoft ' + n, lang: 'en-US' }));
@@ -117,7 +121,7 @@ const advance = () => ev(`(document.querySelector('.qcard [data-act="next"]') ||
 console.log('Uji browser (headless Chrome)');
 
 await test('semua halaman terbuka', async () => {
-  for (const r of ['structure', 'reading', 'listening', 'vocab', 'writing', 'fulltest', 'progress', '']) {
+  for (const r of ['structure', 'reading', 'listening', 'vocab', 'writing', 'fulltest', 'progress', 'goal', '']) {
     await go('#/' + r); ok((await text('h1')).length > 3, `halaman #/${r} kosong`);
   }
 });
@@ -203,6 +207,92 @@ await test('tes lengkap: semua benar = skor maksimum', async () => {
   eq(h.correct, h.total, 'jumlah benar'); eq(h.score, 677, 'skor total');
 });
 
+/* ── Target & rencana harian ── */
+// Tanggal 'YYYY-MM-DD' sekian hari dari "hari ini" di halaman
+const day = (n) => ev(`(() => { const d = new Date(); d.setDate(d.getDate() + ${n}); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); })()`);
+const put = (k, v) => ev(`localStorage.setItem('toefl:${k}', ${JSON.stringify(JSON.stringify(v))})`);
+const setGoal = async (target, date, mins) => {
+  await go('#/goal');
+  await ev(`document.getElementById('gTarget').value = '${target}'; document.getElementById('gDate').value = '${date}'; document.querySelector('[name=gMins][value="${mins}"]').checked = true; 0`);
+  await click('.goal-form [type=submit]');
+};
+const measured = async (ago = 0) => { const now = await ev('Date.now()'); return ['listening', 'structure', 'reading'].map((section) => ({ section, mode: 'sim', title: 'x', correct: 15, total: 30, secs: 1, date: now - ago * 864e5 })); };
+const tasks = async () => (await stored('plan')).tasks;
+
+await test('target: form menolak isian salah, lalu rencana bisa diselesaikan', async () => {
+  await click('.hero a[href="#/goal"]'); await until(`document.querySelector('.goal-form')`);
+  await setGoal(200, '', 30); ok((await text('#gErr')).includes('310'), 'target 200 harus ditolak');
+  await setGoal(500, await day(-1), 30); ok((await text('#gErr')).includes('lewat'), 'tanggal lewat harus ditolak');
+  eq(await stored('goal'), null, 'isian salah tidak boleh tersimpan');
+  await put('history', await measured());
+  await setGoal(500, await day(40), 30); await until(`document.querySelector('.plan')`);
+  ok((await text('.plan .eyebrow')).toLowerCase().includes('40 hari lagi'), 'sisa hari');
+  const first = await tasks();
+  ok(first.length >= 3 && !first.some((t) => t.k === 'sim' || t.k === 'full'), 'baru diukur, jadi tidak ada simulasi');
+  // Ditinggal di tengah: kemajuan tersimpan dan sisanya saja yang dikerjakan
+  const i = first.findIndex((t) => t.k !== 'vocab');
+  await click(`[data-act="task:${i}"]`); await until(`document.querySelector('.opt')`);
+  await answer(); await advance(); await click('[data-act="skip"]'); await click('[data-act="exit"]'); if (await ev(`location.hash === '#/quiz'`)) await click('[data-act="exit"]');
+  await until(`document.querySelector('.plan')`); await reload();
+  eq((await tasks()).map((t) => t.done), first.map((_, k) => (k === i ? 2 : 0)), 'kemajuan setelah keluar');
+  await click(`[data-act="task:${i}"]`); await until(`document.querySelector('.opt')`); eq(await total(), first[i].n - 2, 'soal sisa'); await go('#/');
+  for (let k = 0; k < first.length; k++) {
+    await go('#/'); await click('.tasks li:not(.done) button'); await until(`location.hash !== '#/'`); await sleep(60);
+    if (await ev(`location.hash === '#/vocab'`)) { for (let c = first[0].n; c > 0; c--) await click('[data-act="vknown"]'); ok(await ev(`!!document.querySelector('.plan-bar .btn')`), 'ajakan lanjut di Kosakata'); continue; }
+    for (let q = await total(); q > 0; q--) { await answer(); await advance(); }
+    await until(`location.hash === '#/result'`); ok(/Lanjut:|selesai/.test(await text('.card .btn')), 'ajakan lanjut di halaman hasil');
+  }
+  await go('#/'); ok((await text('.plan h1')).includes('selesai'), 'rencana harus selesai');
+  eq((await tasks()).map((t) => t.k + t.arg), first.map((t) => t.k + t.arg), 'daftar tugas tidak boleh berubah di tengah hari');
+  await go('#/goal'); await click('[data-act="goal-remove"]'); await until(`document.querySelector('.hero a[href="#/goal"]')`); ok(await ev(`!document.querySelector('.plan')`), 'target terhapus');
+});
+
+await test('rencana 3 minggu: sesuai jatah waktu, semua bagian kebagian, ringan sebelum tes', async () => {
+  for (const mins of [15, 30, 60]) {
+    await reset(); await setGoal(550, await day(21), mins); await until(`document.querySelector('.plan')`);
+    const seen = new Set(); let sims = 0;
+    for (let d = 0; d <= 21; d++) {
+      await ev(`sessionStorage.setItem('shift', ${d})`); await reload();
+      const list = await tasks(); eq((await stored('plan')).day, await day(0), 'tanggal rencana');
+      const t = await ev(`[...document.querySelectorAll('.task-text')].reduce((n, e) => n + +e.innerText.match(/±(\\d+) menit/)[1], 0)`);
+      const sim = list.some((x) => x.k === 'sim' || x.k === 'full'); sims += sim;
+      eq(new Set(list.map((x) => x.k + x.arg)).size, list.length, 'tugas kembar');
+      if (d >= 20) { ok(!sim && t <= 20, `H-${21 - d} harus ringan`); continue; }
+      ok(list.some((x) => x.k !== 'vocab'), `hari ${d} tanpa soal`);
+      if (!sim) ok(t <= mins + 3 && t >= mins * 0.5, `jatah ${mins} menit, hari ${d} berisi ${t} menit`);
+      // Kerjakan semuanya: separuh benar, langsung ditulis ke penyimpanan
+      await ev(`(() => {
+        const D = TOEFL_DATA, get = (k, v) => JSON.parse(localStorage.getItem('toefl:' + k)) || v, put = (k, v) => localStorage.setItem('toefl:' + k, JSON.stringify(v));
+        const h = get('history', []), log = get('alog', []);
+        const did = (section, qs, mode = 'practice') => { qs.forEach((q, i) => log.push([q.id, i % 2, 'x'])); h.push({ section, mode, title: 'x', correct: qs.length >> 1, total: qs.length, secs: 1, date: Date.now() }); };
+        for (const t of get('plan').tasks) {
+          if (t.k === 'passage') did('reading', D.reading.find((p) => p.id === t.arg).questions);
+          if (t.k === 'audio') did('listening', t.arg === 'A' ? D.listeningA.slice(0, 10) : D.listening.find((a) => a.id === t.arg).questions);
+          if (t.k === 'structure') did('structure', D.structure.slice(${d} % 40, ${d} % 40 + 10));
+          if (t.k === 'sim' || t.k === 'full') for (const s of t.arg ? [t.arg] : ['listening', 'structure', 'reading']) did(s, s === 'structure' ? D.written : s === 'reading' ? D.reading.slice(0, 5).flatMap((p) => p.questions) : D.listening.flatMap((a) => a.questions), 'sim');
+        }
+        put('history', h); put('alog', log);
+      })()`);
+      list.forEach((x) => seen.add(x.k));
+      if (process.env.SHOW_PLAN) console.log(mins, d, t, list.map((x) => `${x.k}:${x.arg || ''}×${x.n}`).join('  '));
+    }
+    for (const k of ['passage', 'audio', 'structure', 'skill']) ok(seen.has(k), `${mins} menit: tidak pernah ada tugas ${k}`);
+    ok(sims >= 3 && sims <= 10, `${mins} menit: ${sims} hari simulasi`);
+  }
+});
+
+await test('simulasi di rencana tercentang dan mengisi estimasi terhadap target', async () => {
+  await put('history', (await measured()).filter((e) => e.section !== 'structure')); await setGoal(600, '', 30); await until(`document.querySelector('.plan')`);
+  const i = (await tasks()).findIndex((t) => t.k === 'sim' && t.arg === 'structure'); ok(i >= 0, 'Structure belum diukur, harus ada simulasinya');
+  ok((await text('.gap')).includes('belum ada'), 'estimasi belum boleh ada');
+  await click(`[data-act="task:${i}"]`); await until(`document.querySelector('.palette')`);
+  for (let q = await total(); q > 0; q--) { await answer(); if (q > 1) await advance(); }
+  await click('.palette [data-act="submit"]'); await until(`location.hash === '#/result'`); await go('#/');
+  ok(await ev(`document.querySelectorAll('.tasks li')[${i}].classList.contains('done')`), 'simulasi tercentang');
+  const now = +(await text('.gap .num')).match(/\d+/)[0]; ok((await text('.gap')).includes(`Kurang ${600 - now} poin`), 'selisih ke target');
+  await go('#/progress'); ok((await text('#app')).includes(`Kurang ${600 - now} poin`), 'angka di Progres harus sama');
+});
+
 /* ── HP ── */
 const phone = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
 const desktop = () => send('Emulation.clearDeviceMetricsOverride');
@@ -210,6 +300,7 @@ const desktop = () => send('Emulation.clearDeviceMetricsOverride');
 await test('HP: tidak ada halaman yang melebar, menu aktif selalu terlihat', async () => {
   for (const w of [320, 360, 412]) {
     await phone(w, 640);
+    for (const r of ['goal', '']) { await go('#/' + r); if (r) await setGoal(500, '', 60); await sleep(80); await go('#/' + r); ok(await ev(`document.documentElement.scrollWidth <= ${w}`), `target/rencana #/${r} melebar di layar ${w}px`); }
     for (const r of ['', 'structure', 'reading', 'listening', 'vocab', 'writing', 'fulltest', 'progress']) {
       await go('#/' + r);
       ok(await ev(`document.documentElement.scrollWidth <= ${w}`), `#/${r} melebar di layar ${w}px`);
@@ -269,6 +360,7 @@ await test('kosakata: ulasan harian dan jadwal kotak', async () => {
 });
 
 await test('unduh lalu impor mengembalikan data yang sama', async () => {
+  await setGoal(500, '', 30);
   await go('#/vocab'); await click('[data-act="vknown"]');
   await go('#/structure'); await click('[data-act="start-structure:error"]'); await until(`document.querySelector('.opt')`);
   for (let i = await total(); i > 0; i--) { await answer(i % 2 === 0); await advance(); }
